@@ -1,0 +1,656 @@
+import { create } from 'zustand';
+import { DTPElement, ElementType, Page, PagePreset, ShapeType } from '../types';
+import { createDefaultElement } from '../registry/elementRegistry';
+import { getPageDimensions } from '../utils/geometry';
+import { TEMPLATES } from '../utils/templates';
+import { UserTemplate } from '../utils/projectStorage';
+
+export interface HistorySnapshot {
+  preset: PagePreset;
+  isLandscape: boolean;
+  pages: Page[];
+  elements: DTPElement[];
+}
+
+export interface PersistedProjectData {
+  projectName: string;
+  preset: PagePreset;
+  isLandscape: boolean;
+  pages: Page[];
+  elements: DTPElement[];
+  showMarginGuides?: boolean;
+  marginSize?: number;
+  showGridBackground?: boolean;
+  colorSwatches?: string[];
+  updatedAt?: string;
+}
+
+export const DEFAULT_COLOR_SWATCHES = [
+  '#000000',
+  '#ffffff',
+  '#1e293b',
+  '#475569',
+  '#3b82f6',
+  '#10b981',
+  '#f59e0b',
+  '#ef4444',
+  '#8b5cf6',
+  '#ec4899',
+];
+
+const MAX_HISTORY = 50;
+
+const cloneSnapshot = (state: {
+  preset: PagePreset;
+  isLandscape: boolean;
+  pages: Page[];
+  elements: DTPElement[];
+}): HistorySnapshot => ({
+  preset: state.preset,
+  isLandscape: state.isLandscape,
+  pages: JSON.parse(JSON.stringify(state.pages)),
+  elements: JSON.parse(JSON.stringify(state.elements)),
+});
+
+/**
+ * Next unused number for an auto-generated page name (e.g. "ページ 3"),
+ * based on the highest number actually present rather than a plain count.
+ */
+export const nextPageNumber = (existingPages: Page[], pattern: RegExp): number => {
+  const maxExisting = existingPages.reduce((max, p) => {
+    const match = p.name.match(pattern);
+    const n = match ? parseInt(match[1], 10) : 0;
+    return Number.isFinite(n) ? Math.max(max, n) : max;
+  }, 0);
+  return maxExisting + 1;
+};
+
+// Burst grouping for rapid continuous edits (dragging, sliders, typing).
+let updateBurstActive = false;
+let updateBurstTimer: ReturnType<typeof setTimeout> | null = null;
+
+export const resetUpdateBurstForTest = () => {
+  updateBurstActive = false;
+  if (updateBurstTimer) {
+    clearTimeout(updateBurstTimer);
+    updateBurstTimer = null;
+  }
+};
+
+export interface DocumentState {
+  // Core document
+  projectName: string;
+  preset: PagePreset;
+  isLandscape: boolean;
+  pages: Page[];
+  elements: DTPElement[];
+
+  // Editor / Selection
+  selectedElementIds: string[];
+  activePageId: string;
+  copiedElements: DTPElement[];
+  zoom: number;
+  snapToGrid: boolean;
+
+  // Assistant settings
+  showMarginGuides: boolean;
+  marginSize: number; // in mm
+  showGridBackground: boolean;
+  colorSwatches: string[];
+
+  // History
+  past: HistorySnapshot[];
+  future: HistorySnapshot[];
+
+  // Hydration flag (so autosave doesn't overwrite stored project before initial load)
+  hydrated: boolean;
+
+  // Actions — Document / UI setters
+  hydrateProject: (data: PersistedProjectData) => void;
+  markHydrated: () => void;
+  setProjectName: (name: string) => void;
+  setPreset: (preset: PagePreset) => void;
+  setIsLandscape: (isLandscape: boolean) => void;
+  setZoom: (zoom: number | ((prev: number) => number)) => void;
+  setSnapToGrid: (snap: boolean) => void;
+  setActivePageId: (pageId: string) => void;
+  setSelectedElementIds: (ids: string[]) => void;
+  setShowMarginGuides: (show: boolean) => void;
+  setMarginSize: (size: number) => void;
+  setShowGridBackground: (show: boolean) => void;
+  setColorSwatches: (swatches: string[]) => void;
+
+  // Actions — Elements
+  addElement: (type: ElementType, options?: { shapeType?: ShapeType }) => DTPElement;
+  insertElement: (element: DTPElement) => void;
+  updateElement: (id: string, updates: Partial<DTPElement>) => void;
+  updateElements: (changes: { id: string; updates: Partial<DTPElement> }[]) => void;
+  deleteElements: (ids: string[]) => void;
+  reorderElement: (id: string, direction: 'up' | 'down' | 'top' | 'bottom') => void;
+  toggleLock: (id: string) => void;
+  toggleVisibility: (id: string) => void;
+  groupElements: () => void;
+  ungroupElements: () => void;
+  copySelected: () => void;
+  pasteCopied: () => void;
+  duplicateSelected: () => void;
+  selectAllOnActivePage: () => void;
+
+  // Actions — Pages
+  addPage: () => void;
+  addMasterPage: () => void;
+  deletePage: (pageId: string) => void;
+  duplicatePage: (pageId: string) => void;
+  updatePage: (id: string, updates: Partial<Page>) => void;
+  reorderPages: (pages: Page[]) => void;
+
+  // Actions — Templates & Project Lifecycle
+  loadTemplate: (templateName: string) => void;
+  loadUserTemplate: (template: UserTemplate) => void;
+  importProjectData: (data: PersistedProjectData) => void;
+  clearProject: () => void;
+
+  // Actions — History
+  undo: () => void;
+  redo: () => void;
+
+  // Helper — Snapshot for persistence
+  getPersistableData: () => PersistedProjectData;
+}
+
+const pushHistory = (state: DocumentState): Pick<DocumentState, 'past' | 'future'> => ({
+  past: [...state.past.slice(-(MAX_HISTORY - 1)), cloneSnapshot(state)],
+  future: [],
+});
+
+const beginBurstHistory = (state: DocumentState): Partial<DocumentState> => {
+  let historyPatch: Partial<DocumentState> = {};
+  if (!updateBurstActive) {
+    updateBurstActive = true;
+    historyPatch = pushHistory(state);
+  }
+  if (updateBurstTimer) clearTimeout(updateBurstTimer);
+  updateBurstTimer = setTimeout(() => {
+    updateBurstActive = false;
+    updateBurstTimer = null;
+  }, 600);
+  return historyPatch;
+};
+
+export const useDocumentStore = create<DocumentState>((set, get) => ({
+  projectName: '山田太郎の学術CV',
+  preset: 'A4',
+  isLandscape: false,
+  pages: [{ id: 'page-1', name: 'ページ 1', backgroundColor: '#ffffff' }],
+  elements: [],
+
+  selectedElementIds: [],
+  activePageId: 'page-1',
+  copiedElements: [],
+  zoom: 0.85,
+  snapToGrid: true,
+
+  showMarginGuides: true,
+  marginSize: 15,
+  showGridBackground: false,
+  colorSwatches: [...DEFAULT_COLOR_SWATCHES],
+
+  past: [],
+  future: [],
+  hydrated: false,
+
+  hydrateProject: (data) =>
+    set({
+      projectName: data.projectName || '山田太郎の学術CV',
+      preset: data.preset || 'A4',
+      isLandscape: data.isLandscape ?? false,
+      pages: data.pages?.length ? data.pages : [{ id: 'page-1', name: 'ページ 1', backgroundColor: '#ffffff' }],
+      elements: data.elements || [],
+      activePageId: data.pages?.[0]?.id ?? 'page-1',
+      selectedElementIds: [],
+      showMarginGuides: data.showMarginGuides ?? true,
+      marginSize: data.marginSize ?? 15,
+      showGridBackground: data.showGridBackground ?? false,
+      colorSwatches: data.colorSwatches ?? [...DEFAULT_COLOR_SWATCHES],
+      hydrated: true,
+    }),
+
+  markHydrated: () => set({ hydrated: true }),
+
+  setProjectName: (projectName) => set({ projectName }),
+
+  setPreset: (preset) =>
+    set((state) => ({
+      ...pushHistory(state),
+      preset,
+    })),
+
+  setIsLandscape: (isLandscape) =>
+    set((state) => ({
+      ...pushHistory(state),
+      isLandscape,
+    })),
+
+  setZoom: (zoom) =>
+    set((state) => ({
+      zoom: typeof zoom === 'function' ? zoom(state.zoom) : zoom,
+    })),
+
+  setSnapToGrid: (snapToGrid) => set({ snapToGrid }),
+  setActivePageId: (activePageId) => set({ activePageId }),
+  setSelectedElementIds: (selectedElementIds) => set({ selectedElementIds }),
+  setShowMarginGuides: (showMarginGuides) => set({ showMarginGuides }),
+  setMarginSize: (marginSize) => set({ marginSize }),
+  setShowGridBackground: (showGridBackground) => set({ showGridBackground }),
+  setColorSwatches: (colorSwatches) => set({ colorSwatches }),
+
+  addElement: (type, options) => {
+    const state = get();
+    const { width: pageWidth, height: pageHeight } = getPageDimensions(state.preset, state.isLandscape);
+    const newElement = createDefaultElement({
+      type,
+      pageId: state.activePageId,
+      pageWidth,
+      pageHeight,
+      snapToGrid: state.snapToGrid,
+      shapeType: options?.shapeType,
+    });
+    set({
+      ...pushHistory(state),
+      elements: [...state.elements, newElement],
+      selectedElementIds: [newElement.id],
+    });
+    return newElement;
+  },
+
+  insertElement: (element) =>
+    set((state) => ({
+      ...pushHistory(state),
+      elements: [...state.elements, element],
+      selectedElementIds: [element.id],
+    })),
+
+  updateElement: (id, updates) =>
+    set((state) => ({
+      ...beginBurstHistory(state),
+      elements: state.elements.map((el) => (el.id === id ? { ...el, ...updates } : el)),
+    })),
+
+  updateElements: (changes) => {
+    if (changes.length === 0) return;
+    set((state) => {
+      const byId = new Map(changes.map((c) => [c.id, c.updates]));
+      return {
+        ...beginBurstHistory(state),
+        elements: state.elements.map((el) => (byId.has(el.id) ? { ...el, ...byId.get(el.id) } : el)),
+      };
+    });
+  },
+
+  deleteElements: (ids) => {
+    if (ids.length === 0) return;
+    set((state) => ({
+      ...pushHistory(state),
+      elements: state.elements.filter((el) => !ids.includes(el.id)),
+      selectedElementIds: [],
+    }));
+  },
+
+  reorderElement: (id, direction) =>
+    set((state) => {
+      const pageEls = state.elements.filter((el) => el.pageId === state.activePageId);
+      const otherEls = state.elements.filter((el) => el.pageId !== state.activePageId);
+      const idx = pageEls.findIndex((el) => el.id === id);
+      if (idx === -1) return state;
+
+      const item = pageEls[idx];
+      const newPageEls = [...pageEls];
+      newPageEls.splice(idx, 1);
+
+      if (direction === 'top') {
+        newPageEls.push(item);
+      } else if (direction === 'bottom') {
+        newPageEls.unshift(item);
+      } else if (direction === 'up') {
+        newPageEls.splice(Math.min(newPageEls.length, idx + 1), 0, item);
+      } else if (direction === 'down') {
+        newPageEls.splice(Math.max(0, idx - 1), 0, item);
+      }
+
+      return {
+        ...pushHistory(state),
+        elements: [...otherEls, ...newPageEls],
+      };
+    }),
+
+  toggleLock: (id) =>
+    set((state) => ({
+      elements: state.elements.map((el) => (el.id === id ? { ...el, locked: !el.locked } : el)),
+    })),
+
+  toggleVisibility: (id) =>
+    set((state) => ({
+      elements: state.elements.map((el) => (el.id === id ? { ...el, visible: !el.visible } : el)),
+    })),
+
+  groupElements: () =>
+    set((state) => {
+      if (state.selectedElementIds.length < 2) return state;
+      const groupId = `group-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+      return {
+        ...pushHistory(state),
+        elements: state.elements.map((el) =>
+          state.selectedElementIds.includes(el.id) ? { ...el, groupId } : el,
+        ),
+      };
+    }),
+
+  ungroupElements: () =>
+    set((state) => {
+      const groupIds = new Set(
+        state.elements
+          .filter((el) => state.selectedElementIds.includes(el.id) && el.groupId)
+          .map((el) => el.groupId),
+      );
+      if (groupIds.size === 0) return state;
+      return {
+        ...pushHistory(state),
+        elements: state.elements.map((el) =>
+          el.groupId && groupIds.has(el.groupId) ? { ...el, groupId: undefined } : el,
+        ),
+      };
+    }),
+
+  copySelected: () =>
+    set((state) => {
+      const sources = state.elements.filter((el) => state.selectedElementIds.includes(el.id));
+      return sources.length > 0 ? { copiedElements: sources } : state;
+    }),
+
+  pasteCopied: () =>
+    set((state) => {
+      if (state.copiedElements.length === 0) return state;
+      const occupied = new Set(
+        state.elements.filter((el) => el.pageId === state.activePageId).map((el) => `${el.x},${el.y}`),
+      );
+      const step = state.snapToGrid ? 30 : 25;
+      let offset = 0;
+      for (let n = 0; n < 20; n++) {
+        if (!state.copiedElements.some((el) => occupied.has(`${el.x + offset},${el.y + offset}`))) break;
+        offset += step;
+      }
+
+      const groupIdMap = new Map<string, string>();
+      const pastedElements: DTPElement[] = state.copiedElements.map((copied) => {
+        let newGroupId: string | undefined;
+        if (copied.groupId) {
+          if (!groupIdMap.has(copied.groupId)) {
+            groupIdMap.set(copied.groupId, `group-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`);
+          }
+          newGroupId = groupIdMap.get(copied.groupId);
+        }
+        return {
+          ...copied,
+          id: `el-cloned-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+          pageId: state.activePageId,
+          groupId: newGroupId,
+          x: copied.x + offset,
+          y: copied.y + offset,
+        };
+      });
+
+      return {
+        ...pushHistory(state),
+        elements: [...state.elements, ...pastedElements],
+        selectedElementIds: pastedElements.map((el) => el.id),
+      };
+    }),
+
+  duplicateSelected: () =>
+    set((state) => {
+      if (state.selectedElementIds.length === 0) return state;
+      const sources = state.elements.filter((el) => state.selectedElementIds.includes(el.id));
+      const dupGroupIdMap = new Map<string, string>();
+      const dupOffset = state.snapToGrid ? 30 : 20;
+
+      const duplicated: DTPElement[] = sources.map((src) => {
+        let newGroupId: string | undefined;
+        if (src.groupId) {
+          if (!dupGroupIdMap.has(src.groupId)) {
+            dupGroupIdMap.set(src.groupId, `group-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`);
+          }
+          newGroupId = dupGroupIdMap.get(src.groupId);
+        }
+        return {
+          ...src,
+          id: `el-cloned-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+          groupId: newGroupId,
+          x: src.x + dupOffset,
+          y: src.y + dupOffset,
+        };
+      });
+
+      return {
+        ...pushHistory(state),
+        elements: [...state.elements, ...duplicated],
+        selectedElementIds: duplicated.map((el) => el.id),
+      };
+    }),
+
+  selectAllOnActivePage: () =>
+    set((state) => ({
+      selectedElementIds: state.elements
+        .filter((el) => el.pageId === state.activePageId && el.visible)
+        .map((el) => el.id),
+    })),
+
+  addPage: () =>
+    set((state) => {
+      const newPageId = `page-${Date.now()}`;
+      const nextNumber = nextPageNumber(
+        state.pages.filter((p) => !p.isMaster),
+        /^ページ (\d+)$/,
+      );
+      return {
+        ...pushHistory(state),
+        pages: [
+          ...state.pages,
+          { id: newPageId, name: `ページ ${nextNumber}`, backgroundColor: '#ffffff', isMaster: false },
+        ],
+        activePageId: newPageId,
+      };
+    }),
+
+  addMasterPage: () =>
+    set((state) => {
+      const newPageId = `master-${Date.now()}`;
+      const nextNumber = nextPageNumber(
+        state.pages.filter((p) => p.isMaster),
+        /^マスターページ (\d+)$/,
+      );
+      return {
+        ...pushHistory(state),
+        pages: [
+          ...state.pages,
+          { id: newPageId, name: `マスターページ ${nextNumber}`, backgroundColor: '#ffffff', isMaster: true },
+        ],
+        activePageId: newPageId,
+      };
+    }),
+
+  deletePage: (pageId) =>
+    set((state) => {
+      if (state.pages.length <= 1) return state;
+      const newPages = state.pages.filter((p) => p.id !== pageId);
+      const newElements = state.elements.filter((el) => el.pageId !== pageId);
+      return {
+        ...pushHistory(state),
+        pages: newPages,
+        elements: newElements,
+        activePageId: state.activePageId === pageId ? newPages[0].id : state.activePageId,
+        selectedElementIds: [],
+      };
+    }),
+
+  duplicatePage: (pageId) =>
+    set((state) => {
+      const sourcePage = state.pages.find((p) => p.id === pageId);
+      if (!sourcePage) return state;
+
+      const newPageId = `page-cloned-${Date.now()}`;
+      const newPage: Page = {
+        ...sourcePage,
+        id: newPageId,
+        name: `${sourcePage.name} (コピー)`,
+      };
+
+      const pageElements = state.elements.filter((el) => el.pageId === pageId);
+      const groupIdMap = new Map<string, string>();
+      const clonedElements: DTPElement[] = pageElements.map((el) => {
+        let newGroupId: string | undefined;
+        if (el.groupId) {
+          if (!groupIdMap.has(el.groupId)) {
+            groupIdMap.set(el.groupId, `group-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`);
+          }
+          newGroupId = groupIdMap.get(el.groupId);
+        }
+        return {
+          ...el,
+          id: `el-cloned-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+          pageId: newPageId,
+          groupId: newGroupId,
+        };
+      });
+
+      const pageIndex = state.pages.findIndex((p) => p.id === pageId);
+      const newPages = [...state.pages];
+      newPages.splice(pageIndex + 1, 0, newPage);
+
+      return {
+        ...pushHistory(state),
+        pages: newPages,
+        elements: [...state.elements, ...clonedElements],
+        activePageId: newPageId,
+      };
+    }),
+
+  updatePage: (id, updates) =>
+    set((state) => ({
+      pages: state.pages.map((p) => (p.id === id ? { ...p, ...updates } : p)),
+    })),
+
+  reorderPages: (pages) => set({ pages }),
+
+  loadTemplate: (templateName) => {
+    const template = TEMPLATES.find((t) => t.name === templateName);
+    if (!template) return;
+    set((state) => ({
+      ...pushHistory(state),
+      projectName: template.name,
+      preset: template.preset,
+      isLandscape: template.isLandscape,
+      pages: template.pages,
+      elements: template.elements(template.pages[0].id),
+      activePageId: template.pages[0].id,
+      selectedElementIds: [],
+    }));
+  },
+
+  loadUserTemplate: (template) =>
+    set((state) => ({
+      ...pushHistory(state),
+      projectName: template.name,
+      preset: template.preset,
+      isLandscape: template.isLandscape,
+      pages: JSON.parse(JSON.stringify(template.pages)),
+      elements: JSON.parse(JSON.stringify(template.elements)),
+      activePageId: template.pages[0]?.id ?? 'page-1',
+      selectedElementIds: [],
+    })),
+
+  importProjectData: (data) =>
+    set((state) => ({
+      ...pushHistory(state),
+      projectName: data.projectName || 'インポートしたドキュメント',
+      preset: data.preset || 'A4',
+      isLandscape: data.isLandscape ?? false,
+      pages: data.pages,
+      elements: data.elements,
+      activePageId: data.pages[0]?.id ?? 'page-1',
+      selectedElementIds: [],
+    })),
+
+  clearProject: () =>
+    set((state) => ({
+      ...pushHistory(state),
+      projectName: '新規デザイン',
+      preset: 'A4',
+      isLandscape: false,
+      pages: [{ id: 'page-1', name: 'ページ 1', backgroundColor: '#ffffff' }],
+      elements: [],
+      activePageId: 'page-1',
+      selectedElementIds: [],
+    })),
+
+  undo: () =>
+    set((state) => {
+      if (state.past.length === 0) return state;
+      const previous = state.past[state.past.length - 1];
+      const newPast = state.past.slice(0, -1);
+      const currentSnapshot = cloneSnapshot(state);
+      const nextActivePageId =
+        previous.pages.length > 0 && !previous.pages.some((p) => p.id === state.activePageId)
+          ? previous.pages[0].id
+          : state.activePageId;
+
+      return {
+        past: newPast,
+        future: [currentSnapshot, ...state.future],
+        preset: previous.preset,
+        isLandscape: previous.isLandscape,
+        pages: previous.pages,
+        elements: previous.elements,
+        activePageId: nextActivePageId,
+        selectedElementIds: [],
+      };
+    }),
+
+  redo: () =>
+    set((state) => {
+      if (state.future.length === 0) return state;
+      const next = state.future[0];
+      const newFuture = state.future.slice(1);
+      const currentSnapshot = cloneSnapshot(state);
+      const nextActivePageId =
+        next.pages.length > 0 && !next.pages.some((p) => p.id === state.activePageId)
+          ? next.pages[0].id
+          : state.activePageId;
+
+      return {
+        past: [...state.past, currentSnapshot],
+        future: newFuture,
+        preset: next.preset,
+        isLandscape: next.isLandscape,
+        pages: next.pages,
+        elements: next.elements,
+        activePageId: nextActivePageId,
+        selectedElementIds: [],
+      };
+    }),
+
+  getPersistableData: () => {
+    const s = get();
+    return {
+      projectName: s.projectName,
+      preset: s.preset,
+      isLandscape: s.isLandscape,
+      pages: s.pages,
+      elements: s.elements,
+      showMarginGuides: s.showMarginGuides,
+      marginSize: s.marginSize,
+      showGridBackground: s.showGridBackground,
+      colorSwatches: s.colorSwatches,
+      updatedAt: new Date().toISOString(),
+    };
+  },
+}));
