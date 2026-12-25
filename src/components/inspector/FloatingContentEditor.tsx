@@ -5,6 +5,7 @@ import { DTPElement } from '../../types';
 import { MarkdownToolbar } from '../MarkdownToolbar';
 import { ElementContent } from '../ElementContent';
 import { EditResult, insertRowBelow, moveToAdjacentCell } from '../../utils/markdownTable';
+import { ignoreLinks, LEFT_HELD } from '../../utils/mouse';
 import { VariableInsertBar } from './VariableInsertBar';
 import { useDocumentStore } from '../../store/useDocumentStore';
 
@@ -91,6 +92,10 @@ export const FloatingContentEditor: React.FC<FloatingContentEditorProps> = ({
     const onMouseMove = (e: MouseEvent) => {
       const ds = dragStateRef.current;
       if (!ds) return;
+      if (!(e.buttons & LEFT_HELD)) {
+        dragStateRef.current = null;
+        return;
+      }
       const dx = e.clientX - ds.startX;
       const dy = e.clientY - ds.startY;
       if (ds.mode === 'move') {
@@ -196,7 +201,7 @@ export const FloatingContentEditor: React.FC<FloatingContentEditorProps> = ({
       {/* Draggable Title Bar */}
       <div
         onMouseDown={(e) => {
-          if (isMaximized) return;
+          if (e.button !== 0 || isMaximized) return;
           if ((e.target as HTMLElement).closest('button')) return;
           dragStateRef.current = {
             mode: 'move',
@@ -294,7 +299,11 @@ export const FloatingContentEditor: React.FC<FloatingContentEditorProps> = ({
             <div className="px-3 py-1 bg-slate-900/80 border-b border-slate-800 text-[10px] font-bold uppercase tracking-wider text-slate-400">
               ライブプレビュー (変数展開込み)
             </div>
-            <div className="flex-1 overflow-auto p-4">
+            <div
+              className="flex-1 overflow-auto p-4"
+              onClickCapture={ignoreLinks}
+              onAuxClickCapture={ignoreLinks}
+            >
               <div
                 className="w-full min-h-[160px] rounded border border-slate-700/60 shadow-inner"
                 style={{
@@ -320,6 +329,7 @@ export const FloatingContentEditor: React.FC<FloatingContentEditorProps> = ({
       {!isMaximized && (
         <div
           onMouseDown={(e) => {
+            if (e.button !== 0) return;
             e.preventDefault();
             dragStateRef.current = {
               mode: 'resize',

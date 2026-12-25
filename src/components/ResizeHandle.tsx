@@ -1,4 +1,5 @@
 import React, { useCallback } from 'react';
+import { LEFT_HELD } from '../utils/mouse';
 
 interface ResizeHandleProps {
   /** Which side pane this handle resizes. 'left' grows with rightward drag; 'right' grows with leftward drag. */
@@ -13,11 +14,17 @@ interface ResizeHandleProps {
 export const ResizeHandle: React.FC<ResizeHandleProps> = ({ side, width, setWidth, min = 220, max = 640 }) => {
   const onMouseDown = useCallback(
     (e: React.MouseEvent) => {
+      if (e.button !== 0) return;
       e.preventDefault();
       const startX = e.clientX;
       const startWidth = width;
 
       const onMove = (ev: MouseEvent) => {
+        // The release can be missed, e.g. when another window took over.
+        if (!(ev.buttons & LEFT_HELD)) {
+          onUp();
+          return;
+        }
         const delta = ev.clientX - startX;
         const next = side === 'left' ? startWidth + delta : startWidth - delta;
         setWidth(Math.max(min, Math.min(max, next)));

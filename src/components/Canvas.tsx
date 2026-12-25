@@ -13,6 +13,7 @@ import {
   rotationFromPointer,
   snapResizedEdges,
 } from '../utils/geometry';
+import { DRAG_THRESHOLD, ignoreLinks, LEFT_HELD, MIDDLE_HELD } from '../utils/mouse';
 import { Guide, nearestLine, snapLines, snapMove } from '../utils/snapping';
 import { Move, RotateCcw, Lock } from 'lucide-react';
 
@@ -61,6 +62,42 @@ const GapGuide: React.FC<{ guide: Guide; mmToPx: number }> = ({ guide, mmToPx })
       </span>
     </div>
   );
+};
+
+interface DragState {
+  type: 'move' | 'resize' | 'rotate' | null;
+  elementId: string | null;
+  startX: number;
+  startY: number;
+  /** Viewport scroll at the start, so scrolling mid-drag keeps the element under the pointer. */
+  startScrollLeft: number;
+  startScrollTop: number;
+  startLeft: number;
+  startTop: number;
+  startWidth: number;
+  startHeight: number;
+  startRotation: number;
+  resizeHandle: string | null;
+  startPositions: { id: string; x: number; y: number }[];
+  /** What to select if the press turns out to be a click, not a drag. */
+  clickSelection: string[] | null;
+}
+
+const NO_DRAG: DragState = {
+  type: null,
+  elementId: null,
+  startX: 0,
+  startY: 0,
+  startScrollLeft: 0,
+  startScrollTop: 0,
+  startLeft: 0,
+  startTop: 0,
+  startWidth: 0,
+  startHeight: 0,
+  startRotation: 0,
+  resizeHandle: null,
+  startPositions: [],
+  clickSelection: null,
 };
 
 export const Canvas: React.FC<CanvasProps> = ({
@@ -123,6 +160,8 @@ export const Canvas: React.FC<CanvasProps> = ({
     const handleWheel = (e: WheelEvent) => {
       if (e.ctrlKey) {
         e.preventDefault();
+        // Dragging measures against the zoom level, so it can't change midway.
+        if (e.buttons & LEFT_HELD) return;
         const delta = -e.deltaY;
         const zoomFactor = 0.05;
 
@@ -151,7 +190,13 @@ export const Canvas: React.FC<CanvasProps> = ({
   // while the user isn't typing, and left-drag panning would otherwise fight
   // the marquee — hence the modifier.
   const [isSpaceHeld, setIsSpaceHeld] = useState(false);
-  const panStateRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  const panStateRef = useRef<{
+    button: number;
+    x: number;
+    y: number;
+    left: number;
+    top: number;
+  } | null>(null);
 
   useEffect(() => {
     const isTyping = () => {
@@ -193,7 +238,10 @@ export const Canvas: React.FC<CanvasProps> = ({
       if (!isPanGesture) return;
 
       e.preventDefault();
+      // One gesture at a time: not while the left button is dragging something.
+      if (panStateRef.current || (e.button === 1 && e.buttons & LEFT_HELD)) return;
       panStateRef.current = {
+        button: e.button,
         x: e.clientX,
         y: e.clientY,
         left: viewport.scrollLeft,
@@ -204,12 +252,17 @@ export const Canvas: React.FC<CanvasProps> = ({
     const handleMouseMove = (e: MouseEvent) => {
       const pan = panStateRef.current;
       if (!pan) return;
+      // The release can be missed, e.g. when another window took over.
+      if (!(e.buttons & (pan.button === 1 ? MIDDLE_HELD : LEFT_HELD))) {
+        panStateRef.current = null;
+        return;
+      }
       viewport.scrollLeft = pan.left - (e.clientX - pan.x);
       viewport.scrollTop = pan.top - (e.clientY - pan.y);
     };
 
-    const handleMouseUp = () => {
-      panStateRef.current = null;
+    const handleMouseUp = (e: MouseEvent) => {
+      if (e.button === panStateRef.current?.button) panStateRef.current = null;
     };
 
     // Middle-click on a page would otherwise open a new tab / autoscroll.
@@ -296,31 +349,9 @@ export const Canvas: React.FC<CanvasProps> = ({
     // pageIdsKey: follow the active page when pages are reordered or removed.
   }, [activePageId, pageIdsKey]);
 
-  const [dragState, setDragState] = useState<{
-    type: 'move' | 'resize' | 'rotate' | null;
-    elementId: string | null;
-    startX: number;
-    startY: number;
-    startLeft: number;
-    startTop: number;
-    startWidth: number;
-    startHeight: number;
-    startRotation: number;
-    resizeHandle: string | null;
-    startPositions?: { id: string; x: number; y: number }[];
-  }>({
-    type: null,
-    elementId: null,
-    startX: 0,
-    startY: 0,
-    startLeft: 0,
-    startTop: 0,
-    startWidth: 0,
-    startHeight: 0,
-    startRotation: 0,
-    resizeHandle: null,
-    startPositions: [],
-  });
+  const [dragState, setDragState] = useState<DragState>(NO_DRAG);
+  // Whether the pointer has travelled far enough for the press to be a drag.
+  const dragMovedRef = useRef(false);
 
   // Rubber-band (marquee) range selection started on a page's empty background.
   // Coordinates are page-local and unscaled (zoom is divided out on capture) so
@@ -370,11 +401,12 @@ export const Canvas: React.FC<CanvasProps> = ({
     return () => resizeObserver.disconnect();
   }, [activePageId, pageIdsKey, zoom, pageW, pageH]);
 
-  // Handle click on canvas background to deselect
-  const handleCanvasClick = (e: React.MouseEvent) => {
-    if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains('dtp-page-outer')) {
-      setSelectedElementIds([]);
-    }
+  // Pressing on the canvas background deselects. Not on click: a drag that ends
+  // out here also produces a click on the background, and would lose the
+  // selection it just made or moved.
+  const handleCanvasMouseDown = (e: React.MouseEvent) => {
+    if (e.button !== 0 || isSpaceHeld || panStateRef.current || linkSource) return;
+    if ((e.target as HTMLElement).classList.contains('dtp-page-outer')) setSelectedElementIds([]);
   };
 
   // Begin a marquee only when the press landed on the page's own background
@@ -382,7 +414,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   // element move/resize drags.
   const handlePageMouseDown = (e: React.MouseEvent, pageId: string) => {
     // Space + left drag is reserved for panning; don't also rubber-band.
-    if (e.button !== 0 || isSpaceHeld || e.target !== e.currentTarget) return;
+    if (e.button !== 0 || isSpaceHeld || panStateRef.current || e.target !== e.currentTarget) return;
 
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     // Scale comes from the rendered rect, not the `zoom` prop: the page has a
@@ -433,6 +465,10 @@ export const Canvas: React.FC<CanvasProps> = ({
 
     const handleMouseMove = (e: MouseEvent) => {
       if (!pageEl) return;
+      if (!(e.buttons & LEFT_HELD)) {
+        setMarquee(null);
+        return;
+      }
       const rect = pageEl.getBoundingClientRect();
       const scale = rect.width / pageW || zoom;
       setMarquee(prev => prev && {
@@ -446,7 +482,8 @@ export const Canvas: React.FC<CanvasProps> = ({
     // React may run updaters during render, and committing the selection
     // (a parent setState) from inside one trips the "cannot update a component
     // while rendering a different component" warning.
-    const handleMouseUp = () => {
+    const handleMouseUp = (e: MouseEvent) => {
+      if (e.button !== 0) return;
       const prev = marqueeRef.current;
       setMarquee(null);
       if (prev) {
@@ -550,15 +587,32 @@ export const Canvas: React.FC<CanvasProps> = ({
 
   // Global mousemove/mouseup to handle dragging outside element boundaries
   useEffect(() => {
+    const endDrag = () => {
+      setDragState(NO_DRAG);
+      setGuideLines([]);
+    };
+
     const handleMouseMove = (e: MouseEvent) => {
       if (!dragState.type || !dragState.elementId) return;
+      // The release can be missed, e.g. when another window took over.
+      if (!(e.buttons & LEFT_HELD)) {
+        endDrag();
+        return;
+      }
 
       const element = elements.find(el => el.id === dragState.elementId);
       if (!element || (element.locked && dragState.type !== 'rotate')) return;
 
       // Mouse displacement scaled back by the zoom level
-      const dx = (e.clientX - dragState.startX) / zoom;
-      const dy = (e.clientY - dragState.startY) / zoom;
+      const viewport = canvasViewportRef.current;
+      const travelX = e.clientX - dragState.startX + (viewport?.scrollLeft ?? 0) - dragState.startScrollLeft;
+      const travelY = e.clientY - dragState.startY + (viewport?.scrollTop ?? 0) - dragState.startScrollTop;
+      // A hand is never quite still while clicking. Without this, a click could
+      // shift the element, or make it jump to the nearest grid or guide line.
+      if (!dragMovedRef.current && Math.hypot(travelX, travelY) < DRAG_THRESHOLD) return;
+      dragMovedRef.current = true;
+      const dx = travelX / zoom;
+      const dy = travelY / zoom;
 
       if (dragState.type === 'move') {
         const isMulti = dragState.startPositions && dragState.startPositions.length > 0;
@@ -769,23 +823,12 @@ export const Canvas: React.FC<CanvasProps> = ({
       }
     };
 
-    const handleMouseUp = () => {
-      if (dragState.type) {
-        setDragState({
-          type: null,
-          elementId: null,
-          startX: 0,
-          startY: 0,
-          startLeft: 0,
-          startTop: 0,
-          startWidth: 0,
-          startHeight: 0,
-          startRotation: 0,
-          resizeHandle: null,
-          startPositions: [],
-        });
-        setGuideLines([]);
+    const handleMouseUp = (e: MouseEvent) => {
+      if (e.button !== 0 || !dragState.type) return;
+      if (!dragMovedRef.current && dragState.clickSelection) {
+        setSelectedElementIds(dragState.clickSelection);
       }
+      endDrag();
     };
 
     window.addEventListener('mousemove', handleMouseMove);
@@ -794,22 +837,30 @@ export const Canvas: React.FC<CanvasProps> = ({
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
     };
-  }, [dragState, zoom, snapToGrid, elements, onUpdateElement, onUpdateElements, marginSize, mmToPx, bleedPx, pageW, pageH]);
+  }, [dragState, zoom, snapToGrid, elements, setSelectedElementIds, onUpdateElement, onUpdateElements, marginSize, mmToPx, bleedPx, pageW, pageH]);
 
   const handleElementMouseDown = (e: React.MouseEvent, el: DTPElement) => {
-    handleDragStart(e, el.id, 'move');
     // The second press of a double-click. The dblclick event itself is lost on
     // elements that redraw their HTML when the first press selects them.
-    if (e.detail !== 2 || isSpaceHeld || linkSource || e.shiftKey || el.locked) return;
-    if (el.type === 'image' || el.type === 'shape') return;
+    const opensEditor =
+      e.button === 0 && e.detail === 2 && !isSpaceHeld && !panStateRef.current && !linkSource &&
+      !e.shiftKey && !el.locked && el.type !== 'image' && el.type !== 'shape';
+    if (!opensEditor) {
+      handleDragStart(e, el.id, 'move');
+      return;
+    }
+    e.stopPropagation();
+    // Leave the focus to the editor.
+    e.preventDefault();
     // A grouped element is selected with its group; its editor needs it alone.
     setSelectedElementIds([el.id]);
     setContentEditRequest(el.id);
   };
 
   const handleDragStart = (e: React.MouseEvent, elId: string, dragType: 'move' | 'resize' | 'rotate', handle: string | null = null) => {
-    // While panning, dragging over an element must not grab it.
-    if (isSpaceHeld) return;
+    // Only the left button drags: the middle one pans, and the right one opens a
+    // menu that swallows its release. Panning must not grab an element either.
+    if (e.button !== 0 || isSpaceHeld || panStateRef.current) return;
 
     e.stopPropagation();
     e.preventDefault();
@@ -842,12 +893,18 @@ export const Canvas: React.FC<CanvasProps> = ({
     // Set page as active when clicked
     setActivePageId(element.pageId);
 
+    const ownSelection = element.groupId
+      ? elements.filter(el => el.groupId === element.groupId && el.pageId === element.pageId).map(el => el.id)
+      : [elId];
+    let clickSelection: string[] | null = null;
     let newSelectedIds = [...selectedElementIds];
     if (dragType === 'move') {
       if (e.shiftKey) {
         // Toggle selection with Shift
         if (newSelectedIds.includes(elId)) {
-          newSelectedIds = newSelectedIds.filter(id => id !== elId);
+          // Nothing to drag: the element was just taken out of the selection.
+          setSelectedElementIds(newSelectedIds.filter(id => id !== elId));
+          return;
         } else {
           newSelectedIds.push(elId);
         }
@@ -855,9 +912,10 @@ export const Canvas: React.FC<CanvasProps> = ({
         // Normal click. If the element belongs to a group, select the whole
         // group so it moves together; otherwise select just this element.
         if (!newSelectedIds.includes(elId) || newSelectedIds.length === 1) {
-          newSelectedIds = element.groupId
-            ? elements.filter(el => el.groupId === element.groupId && el.pageId === element.pageId).map(el => el.id)
-            : [elId];
+          newSelectedIds = ownSelection;
+        } else {
+          // One of several: dragging moves them all, clicking picks this one.
+          clickSelection = ownSelection;
         }
       }
     } else {
@@ -868,18 +926,22 @@ export const Canvas: React.FC<CanvasProps> = ({
 
     const dragTargets = elements.filter(el => newSelectedIds.includes(el.id) && !el.locked);
 
+    dragMovedRef.current = false;
     setDragState({
       type: dragType,
       elementId: elId,
       startX: e.clientX,
       startY: e.clientY,
+      startScrollLeft: canvasViewportRef.current?.scrollLeft ?? 0,
+      startScrollTop: canvasViewportRef.current?.scrollTop ?? 0,
       startLeft: element.x,
       startTop: element.y,
       startWidth: element.width,
       startHeight: element.height,
       startRotation: element.rotation,
       resizeHandle: handle,
-      startPositions: dragTargets.map(target => ({ id: target.id, x: target.x, y: target.y }))
+      startPositions: dragTargets.map(target => ({ id: target.id, x: target.x, y: target.y })),
+      clickSelection,
     });
   };
 
@@ -935,7 +997,8 @@ export const Canvas: React.FC<CanvasProps> = ({
       }`}
       id="dtp-canvas-viewport"
       ref={canvasViewportRef}
-      onClick={handleCanvasClick}
+      onMouseDown={handleCanvasMouseDown}
+      onClickCapture={ignoreLinks}
     >
       {linkSource && (
         <div className="sticky top-8 left-0 h-0 z-[70] flex justify-center dtp-no-print">
