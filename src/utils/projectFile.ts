@@ -1,4 +1,5 @@
 import { DocumentVariables, DTPElement, Page, PRESETS, TextStyle } from '../types';
+import { repairThreads } from './threads';
 import type { PersistedProjectData } from '../store/useDocumentStore';
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -50,13 +51,13 @@ export const parseProjectFile = (data: unknown): PersistedProjectData | null => 
       name: String(p.name ?? 'ページ'),
       backgroundColor: typeof p.backgroundColor === 'string' ? p.backgroundColor : '#ffffff',
     })),
-    elements: data.elements.filter(isValidElement).map((el) => ({
+    elements: repairThreads(data.elements.filter(isValidElement).map((el) => ({
       ...(el as DTPElement),
       rotation: Number((el as DTPElement).rotation) || 0,
       opacity: (el as DTPElement).opacity ?? 1,
       visible: (el as DTPElement).visible !== false,
       locked: (el as DTPElement).locked === true,
-    })),
+    }))),
     variables,
     textStyles,
     printSettings: {

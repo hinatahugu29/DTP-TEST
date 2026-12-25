@@ -2,6 +2,8 @@ import React from 'react';
 import { DocumentVariables, DTPElement, Page } from '../types';
 import { getRenderElementsForPage } from '../utils/masterPages';
 import { SheetLayout } from '../utils/printLayout';
+import { useThreadSlices } from '../hooks/useThreadSlices';
+import { sliceKey } from '../utils/threadLayout';
 import { ElementContent } from './ElementContent';
 
 /**
@@ -50,6 +52,7 @@ export const PrintDeck: React.FC<PrintDeckProps> = ({
   records,
   visible,
 }) => {
+  const slices = useThreadSlices(elements, pages, records, true);
   const normalPages = pages.filter((p) => !p.isMaster);
   const lastSheet = records.length * normalPages.length - 1;
   const { pageW, pageH, sheetW, sheetH, bleed, marks } = sheet;
@@ -113,6 +116,7 @@ export const PrintDeck: React.FC<PrintDeckProps> = ({
                           pageName={page.name}
                           recordVariables={record}
                           allElements={elements}
+                          slice={slices[recordIndex]?.get(sliceKey(page.id, el.id))}
                           isPrint
                         />
                       </div>

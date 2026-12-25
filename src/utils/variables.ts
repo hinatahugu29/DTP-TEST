@@ -102,6 +102,19 @@ export function resolveVariables(input: string, ctx: VariableContext): string {
   });
 }
 
+/** Cut a text into variable tokens and the plain text between them. */
+export function splitVariableTokens(input: string): { text: string; isToken: boolean }[] {
+  const pieces: { text: string; isToken: boolean }[] = [];
+  let last = 0;
+  for (const match of input.matchAll(VARIABLE_TOKEN_RE)) {
+    if (match.index > last) pieces.push({ text: input.slice(last, match.index), isToken: false });
+    pieces.push({ text: match[0], isToken: true });
+    last = match.index + match[0].length;
+  }
+  if (last < input.length) pieces.push({ text: input.slice(last), isToken: false });
+  return pieces;
+}
+
 /** Extract unique variable keys referenced in a template string. */
 export function extractVariableKeys(input: string): string[] {
   if (!input || !input.includes('{{')) return [];

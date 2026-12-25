@@ -79,6 +79,8 @@ const waitForDeck = async (): Promise<void> => {
     if (Date.now() > deadline) throw new Error('図や画像の描画が60秒以内に終わりませんでした。');
   } while (isBusy());
   await document.fonts.ready;
+  // Linked text frames are divided up again when a font has arrived.
+  await new Promise((resolve) => setTimeout(resolve, 50));
 };
 
 const currentSheet = () => {
@@ -181,6 +183,15 @@ export function useDocumentExport(onBeforeImport: () => void) {
     });
     try {
       await waitForDeck();
+      const cutOff = document.querySelectorAll('#dtp-print-container [data-thread-overflow]').length;
+      if (
+        cutOff > 0 &&
+        !confirm(
+          `連結したテキストが最後の枠に収まらず、${cutOff}か所で文章の続きが出力されません。\nこのまま続けますか？`,
+        )
+      ) {
+        return;
+      }
       await task();
     } catch (e) {
       console.error(`${label} export failed:`, e);

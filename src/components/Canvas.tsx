@@ -1,7 +1,11 @@
-import React, { useCallback, useRef, useEffect, useLayoutEffect, useState } from 'react';
+import React, { useCallback, useRef, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { DTPElement, Page, PageDimensions, PRESETS, PagePreset } from '../types';
 import { ElementContent } from './ElementContent';
+import { useThreadSlices } from '../hooks/useThreadSlices';
+import { useDocumentStore } from '../store/useDocumentStore';
 import { getRenderElementsForPage } from '../utils/masterPages';
+import { sliceKey } from '../utils/threadLayout';
+import { withThreadMembers } from '../utils/threads';
 import {
   getSelectionBounds,
   resizeRect,
@@ -78,6 +82,23 @@ export const Canvas: React.FC<CanvasProps> = ({
   showGridBackground = false,
   bleedMm = 0,
 }) => {
+  const [threadSlices] = useThreadSlices(elements, pages);
+  // Linked frames of the selection, which show their place in the thread.
+  const selectedThreadIds = useMemo(
+    () => withThreadMembers(elements, selectedElementIds),
+    [elements, selectedElementIds],
+  );
+
+  // Picking where a text frame continues: the next press on a frame links it,
+  // one on an empty part of a page makes a new frame there.
+  const linkingFromId = useDocumentStore((s) => s.linkingFromId);
+  const setLinkingFromId = useDocumentStore((s) => s.setLinkingFromId);
+  const linkTextFrames = useDocumentStore((s) => s.linkTextFrames);
+  const addLinkedFrame = useDocumentStore((s) => s.addLinkedFrame);
+  const linkSource = elements.find((el) => el.id === linkingFromId);
+  const [linkProblem, setLinkProblem] = useState<string | null>(null);
+  useEffect(() => setLinkProblem(null), [linkingFromId]);
+
   const canvasViewportRef = useRef<HTMLDivElement>(null);
   const pageAreaRef = useRef<HTMLDivElement>(null);
 
@@ -370,6 +391,22 @@ export const Canvas: React.FC<CanvasProps> = ({
     const x = (e.clientX - rect.left) / scale;
     const y = (e.clientY - rect.top) / scale;
 
+    if (linkSource) {
+      const place = (at: number, size: number, limit: number) => {
+        const snapped = snapToGrid ? Math.round(at / 10) * 10 : Math.round(at);
+        return Math.max(0, Math.min(limit - size, snapped));
+      };
+      setLinkProblem(
+        addLinkedFrame(
+          linkSource.id,
+          pageId,
+          place(x, linkSource.width, pageW),
+          place(y, linkSource.height, pageH),
+        ),
+      );
+      return;
+    }
+
     setActivePageId(pageId);
     setMarquee({
       pageId,
@@ -468,6 +505,10 @@ export const Canvas: React.FC<CanvasProps> = ({
         || document.activeElement?.getAttribute('contenteditable') === 'true';
 
       if (e.key === 'Escape' && !typing) {
+        if (linkingFromId) {
+          setLinkingFromId(null);
+          return;
+        }
         if (marqueeRef.current) setMarquee(null);
         if (selectedElementIds.length > 0) setSelectedElementIds([]);
         return;
@@ -504,7 +545,7 @@ export const Canvas: React.FC<CanvasProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedElementIds, elements, onUpdateElement, setSelectedElementIds]);
+  }, [selectedElementIds, elements, onUpdateElement, setSelectedElementIds, linkingFromId, setLinkingFromId]);
 
   // Global mousemove/mouseup to handle dragging outside element boundaries
   useEffect(() => {
@@ -767,6 +808,11 @@ export const Canvas: React.FC<CanvasProps> = ({
     const element = elements.find(el => el.id === elId);
     if (!element) return;
 
+    if (linkSource) {
+      setLinkProblem(linkTextFrames(linkSource.id, elId));
+      return;
+    }
+
     // Locked means "can't be moved", not "can't be touched". Bailing out
     // entirely used to leave a locked element unselectable from the canvas,
     // so the only way to unlock it was hunting for its row in the layer
@@ -869,12 +915,36 @@ export const Canvas: React.FC<CanvasProps> = ({
   return (
     <div 
       className={`flex-1 overflow-auto bg-slate-950 flex flex-col relative select-none ${
-        isSpaceHeld ? 'cursor-grab [&_*]:cursor-grab' : ''
+        isSpaceHeld
+          ? 'cursor-grab [&_*]:cursor-grab'
+          : linkSource
+            ? 'cursor-crosshair [&_.dtp-editor-page_*]:cursor-crosshair'
+            : ''
       }`}
       id="dtp-canvas-viewport"
       ref={canvasViewportRef}
       onClick={handleCanvasClick}
     >
+      {linkSource && (
+        <div className="sticky top-8 left-0 h-0 z-[70] flex justify-center dtp-no-print">
+          <div
+            role="status"
+            className="h-fit max-w-md bg-indigo-600 text-white text-xs rounded-lg shadow-lg px-3 py-2 flex items-center gap-3"
+          >
+            <span>
+              {linkProblem ??
+                '続きを流し込む枠をクリックしてください。何もない場所なら、そこに新しい枠を作ります。'}
+            </span>
+            <button
+              onClick={() => setLinkingFromId(null)}
+              className="shrink-0 px-2 py-0.5 rounded bg-white/20 hover:bg-white/30 cursor-pointer"
+            >
+              中止 (Esc)
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Visual Workspace Rulers */}
       <div className="flex sticky top-0 left-0 z-20 bg-slate-900 border-b border-slate-800 text-slate-500 text-[9px] font-mono h-5 dtp-no-print">
         {/* Intersection block */}
@@ -1023,6 +1093,7 @@ export const Canvas: React.FC<CanvasProps> = ({
                     const isMasterElement = el.id.startsWith('master-bg-');
                     const isSelected = !isMasterElement && selectedElementIds.includes(el.id);
                     const isElementLocked = el.locked || isMasterElement;
+                    const slice = threadSlices.get(sliceKey(page.id, el.id));
 
                     return (
                       <div
@@ -1066,7 +1137,22 @@ export const Canvas: React.FC<CanvasProps> = ({
                           totalPages={totalPages}
                           pageName={page.name}
                           allElements={elements}
+                          slice={slice}
                         />
+
+                        {slice && !isMasterElement && selectedThreadIds.has(el.id) && (
+                          <div className="absolute bottom-full left-0 mb-2 z-[55] pointer-events-none bg-indigo-600 text-white text-[9px] font-mono leading-none px-1.5 py-1 rounded dtp-no-print">
+                            {slice.index + 1}/{slice.count}
+                          </div>
+                        )}
+                        {slice && !isMasterElement && slice.overflow > 0 && (
+                          <div
+                            data-overflow-badge
+                            className="absolute top-full right-0 mt-2 z-[55] pointer-events-none bg-rose-600 text-white text-[9px] font-bold leading-none px-1.5 py-1 rounded whitespace-nowrap dtp-no-print"
+                          >
+                            あふれ {slice.overflow}文字
+                          </div>
+                        )}
 
                         {/* Interactive Drag/Resize/Rotate handles wrapper (only visible when selected and unlocked) */}
                         {isSelected && !isElementLocked && selectedElementIds.length === 1 && (

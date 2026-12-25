@@ -20,6 +20,7 @@ import {
 } from './utils/projectStorage';
 import { PersistedProjectData, useDocumentStore } from './store/useDocumentStore';
 import { useDocumentExport } from './hooks/useDocumentExport';
+import { SINGLE_COPY } from './hooks/useThreadSlices';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { getPageDimensions } from './utils/geometry';
 
@@ -459,7 +460,7 @@ export default function App() {
         elements={elements}
         sheet={sheet}
         cropMarks={printSettings.cropMarks}
-        records={isOutputting && mergeData ? mergeData.records : [undefined]}
+        records={isOutputting && mergeData ? mergeData.records : SINGLE_COPY}
         visible={isPrinting}
       />
 

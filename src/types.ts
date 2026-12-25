@@ -71,6 +71,8 @@ export interface DTPElement {
   writingMode?: 'horizontal' | 'vertical';
   /** The text style this element follows. */
   styleId?: string;
+  /** Text elements only: the frame this text continues in (see utils/threads). */
+  nextFrameId?: string;
 }
 
 export type TextStyleProps = Partial<

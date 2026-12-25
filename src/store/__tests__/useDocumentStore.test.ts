@@ -225,4 +225,37 @@ describe('useDocumentStore', () => {
     store.importProjectData({ ...store.getPersistableData() });
     expect(useDocumentStore.getState().mergeData).toBeNull();
   });
+
+  it('keeps threads intact through page copies, paste, deletion and undo', () => {
+    const get = useDocumentStore.getState;
+    const first = get().addElement('text');
+    get().updateElement(first.id, { text: '長い本文' });
+    get().continueOnNextPage(first.id);
+    expect(get().pages).toHaveLength(2);
+    const [head, tail] = get().elements;
+    expect(head.nextFrameId).toBe(tail.id);
+    expect(tail).toMatchObject({ pageId: get().pages[1].id, text: '' });
+
+    // Copying the second page alone gives an independent text.
+    get().duplicatePage(tail.pageId);
+    const copy = get().elements[2];
+    expect(copy).toMatchObject({ text: '長い本文', nextFrameId: undefined });
+    get().undo();
+
+    get().setSelectedElementIds([head.id, tail.id]);
+    get().copySelected();
+    get().pasteCopied();
+    const [, , pastedHead, pastedTail] = get().elements;
+    expect(pastedHead.nextFrameId).toBe(pastedTail.id);
+    get().undo();
+
+    get().deletePage(head.pageId);
+    expect(get().elements).toHaveLength(1);
+    expect(get().elements[0]).toMatchObject({ id: tail.id, text: '長い本文' });
+    get().undo();
+    expect(get().elements[0].nextFrameId).toBe(tail.id);
+
+    get().applyTextStyle('style-h1', [tail.id]);
+    expect(get().elements.map((el) => el.styleId)).toEqual(['style-h1', 'style-h1']);
+  });
 });

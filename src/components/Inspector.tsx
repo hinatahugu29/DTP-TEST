@@ -12,6 +12,8 @@ import {
 import { DocumentInspector } from './inspector/DocumentInspector';
 import { MultiSelectInspector } from './inspector/MultiSelectInspector';
 import { TransformSection } from './inspector/TransformSection';
+import { ThreadSection } from './inspector/ThreadSection';
+import { getThreadOf } from '../utils/threads';
 import { ContentAndTypographySection } from './inspector/ContentAndTypographySection';
 import { StyleAndArrangeSection } from './inspector/StyleAndArrangeSection';
 
@@ -157,11 +159,20 @@ export const Inspector: React.FC<InspectorProps> = ({
           />
 
           <ContentAndTypographySection
-            element={selectedElement}
+            // A linked frame edits the text of its whole thread.
+            element={
+              selectedElement.type === 'text'
+                ? { ...selectedElement, text: getThreadOf(elements, selectedElement.id)[0].text }
+                : selectedElement
+            }
             onUpdate={(updates) => onUpdateElement(selectedElement.id, updates)}
             colorSwatches={colorSwatches}
             onAddSwatch={handleAddSwatch}
           />
+
+          {selectedElement.type === 'text' && (
+            <ThreadSection element={selectedElement} elements={elements} pages={pages} />
+          )}
 
           <StyleAndArrangeSection
             element={selectedElement}
