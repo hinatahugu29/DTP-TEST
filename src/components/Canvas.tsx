@@ -2,7 +2,14 @@ import React, { useCallback, useRef, useEffect, useLayoutEffect, useState } from
 import { DTPElement, Page, PageDimensions, PRESETS, PagePreset } from '../types';
 import { ElementContent } from './ElementContent';
 import { getRenderElementsForPage } from '../utils/masterPages';
-import { resizeRect, resizeRotatedRect, rotationFromPointer, snapResizedEdges } from '../utils/geometry';
+import {
+  getSelectionBounds,
+  resizeRect,
+  resizeRotatedRect,
+  rotationFromPointer,
+  snapResizedEdges,
+} from '../utils/geometry';
+import { Guide, nearestLine, snapLines, snapMove } from '../utils/snapping';
 import { Move, RotateCcw, Lock } from 'lucide-react';
 
 interface CanvasProps {
@@ -22,7 +29,35 @@ interface CanvasProps {
   showMarginGuides?: boolean;
   marginSize?: number;
   showGridBackground?: boolean;
+  /** Bleed size in mm; its outer edge becomes a snap target. */
+  bleedMm?: number;
 }
+
+/** Marks one of several equal gaps while dragging, with its size. */
+const GapGuide: React.FC<{ guide: Guide; mmToPx: number }> = ({ guide, mmToPx }) => {
+  const from = guide.from ?? 0;
+  const length = (guide.to ?? 0) - from;
+  const horizontal = guide.y !== undefined;
+  return (
+    <div
+      data-gap-guide
+      className="absolute pointer-events-none z-50 flex items-center justify-center dtp-no-print"
+      style={
+        horizontal
+          ? { left: from, top: (guide.y ?? 0) - 6, width: length, height: 12, borderInline: '1px solid #f43f5e' }
+          : { left: (guide.x ?? 0) - 6, top: from, width: 12, height: length, borderBlock: '1px solid #f43f5e' }
+      }
+    >
+      <div
+        className="absolute bg-rose-500"
+        style={horizontal ? { height: 1, width: '100%' } : { width: 1, height: '100%' }}
+      />
+      <span className="relative bg-rose-500 text-white text-[9px] font-mono leading-none px-1 py-0.5 rounded whitespace-nowrap">
+        {(length / mmToPx).toFixed(1)}
+      </span>
+    </div>
+  );
+};
 
 export const Canvas: React.FC<CanvasProps> = ({
   preset,
@@ -41,6 +76,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   showMarginGuides = true,
   marginSize = 15,
   showGridBackground = false,
+  bleedMm = 0,
 }) => {
   const canvasViewportRef = useRef<HTMLDivElement>(null);
   const pageAreaRef = useRef<HTMLDivElement>(null);
@@ -280,11 +316,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   const marqueeRef = useRef(marquee);
   marqueeRef.current = marquee;
 
-  const [guideLines, setGuideLines] = useState<{
-    x?: number;
-    y?: number;
-    type: 'element' | 'page' | 'margin';
-  }[]>([]);
+  const [guideLines, setGuideLines] = useState<Guide[]>([]);
 
   const activeDim = PRESETS[preset];
   const pageW = isLandscape ? activeDim.height : activeDim.width;
@@ -293,6 +325,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   const mmH = isLandscape ? activeDim.mmWidth : activeDim.mmHeight;
 
   const mmToPx = pageW / mmW;
+  const bleedPx = Math.round(bleedMm * mmToPx);
 
   // Where the active page's top-left corner sits along each ruler, so that the
   // rulers' 0 is the page origin. Uses layout offsets rather than bounding
@@ -496,184 +529,65 @@ export const Canvas: React.FC<CanvasProps> = ({
           ? (Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y')
           : null;
 
-        let targetX = dragState.startLeft + (axisLock === 'y' ? 0 : dx);
-        let targetY = dragState.startTop + (axisLock === 'x' ? 0 : dy);
+        const targetX = dragState.startLeft + (axisLock === 'y' ? 0 : dx);
+        const targetY = dragState.startTop + (axisLock === 'x' ? 0 : dy);
 
-        // Snapping Targets: other elements on the same page
-        const snapTargets = elements.filter(el => 
-          el.pageId === element.pageId && 
-          el.visible && 
-          !el.locked && 
-          (isMulti ? !dragState.startPositions?.some(pos => pos.id === el.id) : el.id !== element.id)
+        // A multi-selection snaps by its outer edges, not by whichever member
+        // happened to be grabbed.
+        const movingIds = new Set(
+          isMulti ? dragState.startPositions?.map((pos) => pos.id) : [element.id],
+        );
+        const moving = elements.filter((el) => movingIds.has(el.id));
+        const startOf = new Map(dragState.startPositions?.map((pos) => [pos.id, pos]));
+        const bounds = getSelectionBounds(
+          moving.map((el) => ({ ...el, ...startOf.get(el.id), id: el.id })),
+        ) ?? { x: targetX, y: targetY, width: element.width, height: element.height };
+        const shiftX = targetX - dragState.startLeft;
+        const shiftY = targetY - dragState.startTop;
+
+        const snap = snapMove(
+          { ...bounds, x: bounds.x + shiftX, y: bounds.y + shiftY },
+          {
+            others: elements.filter(
+              (el) => el.pageId === element.pageId && el.visible && !movingIds.has(el.id),
+            ),
+            pageW,
+            pageH,
+            marginPx: marginSize * mmToPx,
+            bleedPx,
+          },
         );
 
-        let snappedX: number | null = null;
-        let snappedY: number | null = null;
-        const newGuideLines: typeof guideLines = [];
+        // The axis frozen by Shift must neither snap nor round to the grid, or
+        // the element would creep on the very axis meant to hold still.
+        const resolveAxis = (axis: 'x' | 'y', shift: number, startPos: number) => {
+          if (axisLock && axisLock !== axis) return 0;
+          const snapped = snap[axis];
+          if (snapped !== null) return snapped - bounds[axis];
+          return snapToGrid ? Math.round((startPos + shift) / 10) * 10 - startPos : shift;
+        };
+        const finalDx = resolveAxis('x', shiftX, dragState.startLeft);
+        const finalDy = resolveAxis('y', shiftY, dragState.startTop);
 
-        const threshold = 6; // snap threshold in px
-        const myW = element.width;
-        const myH = element.height;
-
-        // 1. Horizontal snap (X-axis)
-        const myXCoords = [
-          { val: targetX, type: 'left' },
-          { val: targetX + myW / 2, type: 'hcenter' },
-          { val: targetX + myW, type: 'right' }
-        ];
-
-        const marginPx = marginSize * mmToPx;
-        const pageXTargets = [
-          { val: 0, label: 'page-left' },
-          { val: pageW / 2, label: 'page-center' },
-          { val: pageW, label: 'page-right' },
-          { val: marginPx, label: 'margin-left' },
-          { val: pageW - marginPx, label: 'margin-right' }
-        ];
-
-        // Check page X snaps
-        for (const myX of myXCoords) {
-          for (const t of pageXTargets) {
-            if (Math.abs(myX.val - t.val) < threshold) {
-              if (myX.type === 'left') targetX = t.val;
-              else if (myX.type === 'hcenter') targetX = t.val - myW / 2;
-              else if (myX.type === 'right') targetX = t.val - myW;
-              snappedX = t.val;
-              newGuideLines.push({ x: t.val, type: 'page' });
-              break;
-            }
-          }
-          if (snappedX !== null) break;
-        }
-
-        // Check element X snaps if not snapped to page
-        if (snappedX === null) {
-          for (const myX of myXCoords) {
-            for (const targetEl of snapTargets) {
-              const targetXCoords = [
-                targetEl.x,
-                targetEl.x + targetEl.width / 2,
-                targetEl.x + targetEl.width
-              ];
-              for (const tx of targetXCoords) {
-                if (Math.abs(myX.val - tx) < threshold) {
-                  if (myX.type === 'left') targetX = tx;
-                  else if (myX.type === 'hcenter') targetX = tx - myW / 2;
-                  else if (myX.type === 'right') targetX = tx - myW;
-                  snappedX = tx;
-                  newGuideLines.push({ x: tx, type: 'element' });
-                  break;
-                }
-              }
-              if (snappedX !== null) break;
-            }
-            if (snappedX !== null) break;
-          }
-        }
-
-        // 2. Vertical snap (Y-axis)
-        const myYCoords = [
-          { val: targetY, type: 'top' },
-          { val: targetY + myH / 2, type: 'vcenter' },
-          { val: targetY + myH, type: 'bottom' }
-        ];
-
-        const pageYTargets = [
-          { val: 0, label: 'page-top' },
-          { val: pageH / 2, label: 'page-center' },
-          { val: pageH, label: 'page-bottom' },
-          { val: marginPx, label: 'margin-top' },
-          { val: pageH - marginPx, label: 'margin-bottom' }
-        ];
-
-        // Check page Y snaps
-        for (const myY of myYCoords) {
-          for (const t of pageYTargets) {
-            if (Math.abs(myY.val - t.val) < threshold) {
-              if (myY.type === 'top') targetY = t.val;
-              else if (myY.type === 'vcenter') targetY = t.val - myH / 2;
-              else if (myY.type === 'bottom') targetY = t.val - myH;
-              snappedY = t.val;
-              newGuideLines.push({ y: t.val, type: 'page' });
-              break;
-            }
-          }
-          if (snappedY !== null) break;
-        }
-
-        // Check element Y snaps
-        if (snappedY === null) {
-          for (const myY of myYCoords) {
-            for (const targetEl of snapTargets) {
-              const targetYCoords = [
-                targetEl.y,
-                targetEl.y + targetEl.height / 2,
-                targetEl.y + targetEl.height
-              ];
-              for (const ty of targetYCoords) {
-                if (Math.abs(myY.val - ty) < threshold) {
-                  if (myY.type === 'top') targetY = ty;
-                  else if (myY.type === 'vcenter') targetY = ty - myH / 2;
-                  else if (myY.type === 'bottom') targetY = ty - myH;
-                  snappedY = ty;
-                  newGuideLines.push({ y: ty, type: 'element' });
-                  break;
-                }
-              }
-              if (snappedY !== null) break;
-            }
-            if (snappedY !== null) break;
-          }
-        }
-
-        // Re-assert the lock after snapping: an alignment target on the frozen
-        // axis could otherwise pull the element up to `threshold` px off it,
-        // which reads as the constraint silently leaking.
-        if (axisLock === 'x') {
-          targetY = dragState.startTop;
-          snappedY = null;
-        } else if (axisLock === 'y') {
-          targetX = dragState.startLeft;
-          snappedX = null;
-        }
-
-        setGuideLines(
-          axisLock === 'x' ? newGuideLines.filter(l => l.y === undefined)
-          : axisLock === 'y' ? newGuideLines.filter(l => l.x === undefined)
-          : newGuideLines,
-        );
-
-        const finalDx = targetX - dragState.startLeft;
-        const finalDy = targetY - dragState.startTop;
-
-        // Grid rounding must skip the frozen axis too — an element whose
-        // start position isn't already on the 10px grid would otherwise jump
-        // sideways on the very axis the user asked to hold still.
-        const gridX = snapToGrid && snappedX === null && axisLock !== 'y';
-        const gridY = snapToGrid && snappedY === null && axisLock !== 'x';
+        setGuideLines([
+          ...(axisLock === 'y' ? [] : snap.guidesX),
+          ...(axisLock === 'x' ? [] : snap.guidesY),
+        ]);
 
         if (isMulti) {
           // One batched update: per-element calls each rebuilt the next state
           // from the same stale snapshot, so only the last element moved.
           onUpdateElements(
-            (dragState.startPositions ?? []).map(pos => {
-              let newX = pos.x + finalDx;
-              let newY = pos.y + finalDy;
-
-              if (gridX) newX = Math.round(newX / 10) * 10;
-              if (gridY) newY = Math.round(newY / 10) * 10;
-
-              return { id: pos.id, updates: { x: newX, y: newY } };
-            }),
+            (dragState.startPositions ?? []).map(pos => ({
+              id: pos.id,
+              updates: { x: pos.x + finalDx, y: pos.y + finalDy },
+            })),
           );
         } else {
-          let newX = targetX;
-          let newY = targetY;
-
-          if (gridX) newX = Math.round(newX / 10) * 10;
-          if (gridY) newY = Math.round(newY / 10) * 10;
-
-          onUpdateElement(dragState.elementId, { x: newX, y: newY });
+          onUpdateElement(dragState.elementId, {
+            x: dragState.startLeft + finalDx,
+            y: dragState.startTop + finalDy,
+          });
         }
       } 
       else if (dragState.type === 'resize' && dragState.resizeHandle) {
@@ -727,49 +641,20 @@ export const Canvas: React.FC<CanvasProps> = ({
         let snappedEdgeY = false;
 
         if (!ratioLocked) {
-          const threshold = 6; // px, matching the move-drag snap threshold
-          const marginPx = marginSize * mmToPx;
-          const others = elements.filter(
-            el => el.pageId === element.pageId && el.visible && el.id !== element.id
-          );
-
-          const xTargets: { val: number; type: 'page' | 'element' }[] = [
-            { val: 0, type: 'page' },
-            { val: pageW / 2, type: 'page' },
-            { val: pageW, type: 'page' },
-            { val: marginPx, type: 'page' },
-            { val: pageW - marginPx, type: 'page' },
-            ...others.flatMap(o => ([
-              { val: o.x, type: 'element' as const },
-              { val: o.x + o.width / 2, type: 'element' as const },
-              { val: o.x + o.width, type: 'element' as const },
-            ])),
-          ];
-          const yTargets: { val: number; type: 'page' | 'element' }[] = [
-            { val: 0, type: 'page' },
-            { val: pageH / 2, type: 'page' },
-            { val: pageH, type: 'page' },
-            { val: marginPx, type: 'page' },
-            { val: pageH - marginPx, type: 'page' },
-            ...others.flatMap(o => ([
-              { val: o.y, type: 'element' as const },
-              { val: o.y + o.height / 2, type: 'element' as const },
-              { val: o.y + o.height, type: 'element' as const },
-            ])),
-          ];
-
-          const nearest = (edge: number, targets: { val: number; type: 'page' | 'element' }[]) =>
-            targets.reduce<{ val: number; type: 'page' | 'element' } | null>(
-              (best, t) =>
-                Math.abs(edge - t.val) < threshold &&
-                (best === null || Math.abs(edge - t.val) < Math.abs(edge - best.val))
-                  ? t
-                  : best,
-              null,
-            );
+          const context = {
+            others: elements.filter(
+              el => el.pageId === element.pageId && el.visible && el.id !== element.id
+            ),
+            pageW,
+            pageH,
+            marginPx: marginSize * mmToPx,
+            bleedPx,
+          };
+          const xTargets = snapLines(context, 'x');
+          const yTargets = snapLines(context, 'y');
 
           if (handle.includes('e')) {
-            const hit = nearest(newX + newWidth, xTargets);
+            const hit = nearestLine(newX + newWidth, xTargets);
             if (hit) {
               newWidth = Math.max(10, hit.val - newX);
               snappedEdgeX = true;
@@ -778,7 +663,7 @@ export const Canvas: React.FC<CanvasProps> = ({
           } else if (handle.includes('w')) {
             // The right edge is pinned while dragging the west handle.
             const right = dragState.startLeft + dragState.startWidth;
-            const hit = nearest(newX, xTargets);
+            const hit = nearestLine(newX, xTargets);
             if (hit) {
               newX = Math.min(right - 10, hit.val);
               newWidth = right - newX;
@@ -788,7 +673,7 @@ export const Canvas: React.FC<CanvasProps> = ({
           }
 
           if (handle.includes('s')) {
-            const hit = nearest(newY + newHeight, yTargets);
+            const hit = nearestLine(newY + newHeight, yTargets);
             if (hit) {
               newHeight = Math.max(10, hit.val - newY);
               snappedEdgeY = true;
@@ -796,7 +681,7 @@ export const Canvas: React.FC<CanvasProps> = ({
             }
           } else if (handle.includes('n')) {
             const bottom = dragState.startTop + dragState.startHeight;
-            const hit = nearest(newY, yTargets);
+            const hit = nearestLine(newY, yTargets);
             if (hit) {
               newY = Math.min(bottom - 10, hit.val);
               newHeight = bottom - newY;
@@ -867,7 +752,7 @@ export const Canvas: React.FC<CanvasProps> = ({
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
     };
-  }, [dragState, zoom, snapToGrid, elements, onUpdateElement, onUpdateElements, marginSize, mmToPx, pageW, pageH]);
+  }, [dragState, zoom, snapToGrid, elements, onUpdateElement, onUpdateElements, marginSize, mmToPx, bleedPx, pageW, pageH]);
 
   const handleDragStart = (e: React.MouseEvent, elId: string, dragType: 'move' | 'resize' | 'rotate', handle: string | null = null) => {
     // While panning, dragging over an element must not grab it.
@@ -1095,20 +980,24 @@ export const Canvas: React.FC<CanvasProps> = ({
                 )}
 
                 {/* Smart Guide Lines */}
-                {isPageActive && guideLines.map((line, idx) => (
-                  <div 
-                    key={idx}
-                    className="absolute pointer-events-none z-50 dtp-no-print"
-                    style={{
-                      left: line.x !== undefined ? `${line.x}px` : '0',
-                      top: line.y !== undefined ? `${line.y}px` : '0',
-                      width: line.x !== undefined ? '1px' : '100%',
-                      height: line.y !== undefined ? '1px' : '100%',
-                      borderLeft: line.x !== undefined ? '1px dashed #f43f5e' : 'none',
-                      borderTop: line.y !== undefined ? '1px dashed #f43f5e' : 'none',
-                    }}
-                  />
-                ))}
+                {isPageActive && guideLines.map((line, idx) =>
+                  line.type === 'gap' ? (
+                    <GapGuide key={idx} guide={line} mmToPx={mmToPx} />
+                  ) : (
+                    <div
+                      key={idx}
+                      className="absolute pointer-events-none z-50 dtp-no-print"
+                      style={{
+                        left: line.x !== undefined ? `${line.x}px` : '0',
+                        top: line.y !== undefined ? `${line.y}px` : '0',
+                        width: line.x !== undefined ? '1px' : '100%',
+                        height: line.y !== undefined ? '1px' : '100%',
+                        borderLeft: line.x !== undefined ? '1px dashed #f43f5e' : 'none',
+                        borderTop: line.y !== undefined ? '1px dashed #f43f5e' : 'none',
+                      }}
+                    />
+                  ),
+                )}
 
                 {/* Rubber-band selection rectangle */}
                 {marquee && marquee.pageId === page.id && (

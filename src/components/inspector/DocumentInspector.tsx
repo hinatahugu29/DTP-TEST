@@ -2,6 +2,7 @@ import React from 'react';
 import { Settings } from 'lucide-react';
 import { Page, PagePreset, PRESETS } from '../../types';
 import { VariablesSection } from './VariablesSection';
+import { MergeSection, PrintSection } from './OutputSection';
 
 interface DocumentInspectorProps {
   activePage?: Page;
@@ -38,6 +39,7 @@ const SHORTCUTS: [string, string][] = [
   ['Ctrl + ホイール', 'ズーム'],
   ['Shift + ホイール', '横スクロール'],
   ['中ボタン / Space + ドラッグ', 'キャンバスを移動'],
+  ['Ctrl + P', '印刷'],
   ['F11', '全画面表示'],
 ];
 
@@ -166,6 +168,10 @@ export const DocumentInspector: React.FC<DocumentInspectorProps> = ({
 
         {/* Document Variables */}
         <VariablesSection />
+
+        <MergeSection />
+
+        <PrintSection />
 
         <div className="border-t border-slate-800/80 pt-4 space-y-2">
           <span className="text-[10px] uppercase font-bold text-slate-500 block">

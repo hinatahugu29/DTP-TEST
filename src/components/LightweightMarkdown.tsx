@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import katex from 'katex';
 import DOMPurify from 'dompurify';
 import { splitCells } from '../utils/markdownTable';
+import { RUBY_RE } from '../utils/japaneseText';
 import { ListWriter, parseListItem } from '../utils/markdownLists';
 
 interface LightweightMarkdownProps {
@@ -121,6 +122,8 @@ export const LightweightMarkdown: React.FC<LightweightMarkdownProps> = ({
         // text "<br>" on the page. Restored after escaping so nothing else
         // gets through, and DOMPurify still runs over the final HTML.
         t = t.replace(/&lt;br\s*\/?&gt;/gi, '<br />');
+        // Ruby: ｜漢字《かんじ》
+        t = t.replace(RUBY_RE, '<ruby>$1<rt>$2</rt></ruby>');
         // 2c. Stash link URLs so the emphasis passes don't eat their `_`/`*`.
         const linkUrls: string[] = [];
         t = t.replace(/\[(.*?)\]\((.*?)\)/g, (_m, label, url) => {

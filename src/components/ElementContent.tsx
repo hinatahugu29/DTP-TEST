@@ -9,6 +9,7 @@ import { KatexElement } from './KatexElement';
 import { TypstElement } from './TypstElement';
 import { MermaidElement } from './MermaidElement';
 import { LightweightMarkdown } from './LightweightMarkdown';
+import { TextContent } from './TextContent';
 
 interface ElementContentProps {
   element: DTPElement;
@@ -78,6 +79,7 @@ export const ElementContent: React.FC<ElementContentProps> = ({
   const projectName = useDocumentStore((s) => s.projectName);
   const customVariables = useDocumentStore((s) => s.variables);
   const showVariablePreview = useDocumentStore((s) => s.showVariablePreview);
+  const previewRecord = useDocumentStore((s) => s.mergeData?.records[s.mergePreviewIndex]);
 
   const shouldResolve = isPrint || showVariablePreview;
   const resolveText = (raw: string): string =>
@@ -88,7 +90,7 @@ export const ElementContent: React.FC<ElementContentProps> = ({
           pageName,
           projectName,
           customVariables,
-          recordVariables,
+          recordVariables: recordVariables ?? previewRecord,
         })
       : raw;
 
@@ -99,7 +101,11 @@ export const ElementContent: React.FC<ElementContentProps> = ({
         }
       : undefined;
 
-  const showFloats = el.textWrapEnabled && allElements;
+  const vertical = el.type === 'text' && el.writingMode === 'vertical';
+  // Floats only land where the images are in a single horizontal column that
+  // starts at the top of the box.
+  const showFloats =
+    el.textWrapEnabled && allElements && !vertical && (el.columnCount ?? 1) === 1;
 
   // Content position within the box. LaTeX/Mermaid default to centered (their
   // historical look); everything else defaults to top-left so existing designs
@@ -108,7 +114,7 @@ export const ElementContent: React.FC<ElementContentProps> = ({
   const alignH = el.alignH ?? (centerDefault ? 'center' : 'left');
   const alignV = el.alignV ?? (centerDefault ? 'center' : 'top');
   const justifyContent = alignH === 'center' ? 'center' : alignH === 'right' ? 'flex-end' : 'flex-start';
-  const alignItems = alignV === 'center' ? 'center' : alignV === 'bottom' ? 'flex-end' : 'flex-start';
+  const alignItems = showFloats ? 'flex-start' : alignV === 'center' ? 'center' : alignV === 'bottom' ? 'flex-end' : 'flex-start';
 
   return (
     <div
@@ -132,8 +138,10 @@ export const ElementContent: React.FC<ElementContentProps> = ({
       {/* 1. TEXT */}
       {el.type === 'text' && (
         <div
-          className="w-full select-none select-text outline-none whitespace-pre-wrap leading-normal"
+          className={`w-full select-none select-text outline-none whitespace-pre-wrap leading-normal ${vertical ? 'h-full' : ''}`}
+          data-vertical-text={vertical || undefined}
           style={{
+            writingMode: vertical ? 'vertical-rl' : undefined,
             fontSize: `${el.fontSize || 14}px`,
             fontWeight: getFontWeightStyle(el.fontWeight),
             fontStyle: el.fontStyle || 'normal',
@@ -147,7 +155,10 @@ export const ElementContent: React.FC<ElementContentProps> = ({
           }}
         >
           {showFloats && renderWrapFloats(el, allElements!)}
-          {resolveText(el.text || (isPrint ? '' : 'テキストを入力...'))}
+          <TextContent
+            text={resolveText(el.text || (isPrint ? '' : 'テキストを入力...'))}
+            vertical={vertical}
+          />
         </div>
       )}
 

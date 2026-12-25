@@ -91,6 +91,8 @@ dependencies = [
  "typst-kit",
  "typst-layout",
  "typst-svg",
+ "webview2-com",
+ "windows",
 ]
 
 [[package]]

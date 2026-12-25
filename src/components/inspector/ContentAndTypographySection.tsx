@@ -16,6 +16,8 @@ import { EditResult, insertRowBelow, moveToAdjacentCell } from '../../utils/mark
 import { ColorSwatches } from './ColorSwatches';
 import { VariableInsertBar } from './VariableInsertBar';
 import { FloatingContentEditor } from './FloatingContentEditor';
+import { TextStyleBar } from './TextStyleBar';
+import { DEFAULT_WRAP_GAP } from '../../utils/textWrap';
 
 interface ContentAndTypographySectionProps {
   element: DTPElement;
@@ -281,6 +283,39 @@ export const ContentAndTypographySection: React.FC<ContentAndTypographySectionPr
           <span className="text-[10px] uppercase font-bold text-slate-500 block">
             タイポグラフィ (Typography)
           </span>
+
+          {['text', 'markdown'].includes(element.type) && (
+            <TextStyleBar key={element.id} elements={[element]} />
+          )}
+
+          {element.type === 'text' && (
+            <div>
+              <label className="text-[9px] text-slate-500 block mb-0.5">文字の方向</label>
+              <div className="grid grid-cols-2 gap-1">
+                {(['horizontal', 'vertical'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    onClick={() => onUpdate({ writingMode: mode })}
+                    disabled={element.locked}
+                    aria-pressed={(element.writingMode ?? 'horizontal') === mode}
+                    className={`py-1 text-xs rounded border cursor-pointer transition disabled:opacity-40 ${
+                      (element.writingMode ?? 'horizontal') === mode
+                        ? 'bg-indigo-600/20 border-indigo-500 text-indigo-300 font-semibold'
+                        : 'bg-slate-800 border-transparent text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {mode === 'vertical' ? '縦書き' : '横書き'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {['text', 'markdown'].includes(element.type) && (
+            <p className="text-[9px] text-slate-500 leading-tight">
+              ルビは「｜漢字《かんじ》」と入力します（｜は全角）
+            </p>
+          )}
 
           {['text', 'markdown'].includes(element.type) && (
             <div>
@@ -561,7 +596,14 @@ export const ContentAndTypographySection: React.FC<ContentAndTypographySectionPr
                   回り込み (Text Wrap)
                 </label>
                 <button
-                  onClick={() => onUpdate({ textWrapEnabled: !element.textWrapEnabled })}
+                  onClick={() =>
+                    onUpdate({
+                      textWrapEnabled: !element.textWrapEnabled,
+                      ...(!element.textWrapEnabled && element.wrapGap === undefined
+                        ? { wrapGap: DEFAULT_WRAP_GAP }
+                        : {}),
+                    })
+                  }
                   disabled={element.locked}
                   className={`w-full text-center border rounded px-2.5 py-1 text-xs font-semibold cursor-pointer transition select-none ${
                     element.textWrapEnabled
@@ -573,6 +615,29 @@ export const ContentAndTypographySection: React.FC<ContentAndTypographySectionPr
                   {element.textWrapEnabled ? '有効 (On)' : '無効 (Off)'}
                 </button>
               </div>
+              {element.textWrapEnabled &&
+                ((element.columnCount ?? 1) > 1 || element.writingMode === 'vertical' ? (
+                  <p className="col-span-2 text-[10px] text-amber-400 leading-snug">
+                    段組みと縦書きでは回り込みは働きません。
+                  </p>
+                ) : (
+                  <div className="col-span-2">
+                    <label className="flex justify-between text-[9px] text-slate-500 mb-0.5">
+                      <span>図形との間隔</span>
+                      <span className="font-mono text-slate-300">{element.wrapGap ?? 0}px</span>
+                    </label>
+                    <input
+                      type="range"
+                      min="0"
+                      max="40"
+                      aria-label="図形との間隔"
+                      value={element.wrapGap ?? 0}
+                      disabled={element.locked}
+                      onChange={(e) => onUpdate({ wrapGap: parseInt(e.target.value) })}
+                      className="w-full h-1 bg-slate-800 rounded appearance-none cursor-pointer accent-indigo-500"
+                    />
+                  </div>
+                ))}
             </div>
           )}
         </div>

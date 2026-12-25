@@ -52,4 +52,30 @@ describe('computeWrapFloats', () => {
       ]),
     ).toEqual([]);
   });
+
+  it('keeps the requested gap on every side', () => {
+    const shape = make('shape', { x: 100, y: 150, width: 120, height: 80 });
+    expect(computeWrapFloats({ ...text, wrapGap: 10 }, [shape])[0]).toEqual({
+      side: 'left',
+      width: 130,
+      height: 140,
+      shape: 'polygon(0px 0px, 0px 0px, 0px 40px, 130px 40px, 130px 140px, 0px 140px)',
+    });
+  });
+
+  it('follows the outline of a circle', () => {
+    const circle = make('shape', { x: 0, y: 150, width: 200, height: 200, shapeType: 'circle' });
+    const [float] = computeWrapFloats(text, [circle]);
+    expect(float.width).toBeCloseTo(100, 0);
+    // Near its top the circle hardly reaches into the text yet.
+    const firstReach = Number(float.shape.match(/([\d.]+)px 50px/g)?.at(-1)?.split('px')[0]);
+    expect(firstReach).toBeLessThan(40);
+  });
+
+  it('takes rotation into account', () => {
+    const bar = make('shape', { x: 60, y: 190, width: 200, height: 20, rotation: 90 });
+    const [float] = computeWrapFloats(text, [bar]);
+    expect(float.width).toBeCloseTo(70);
+    expect(float.height).toBeCloseTo(200);
+  });
 });

@@ -22,6 +22,9 @@ interface MermaidElementProps {
 export const MermaidElement: React.FC<MermaidElementProps> = ({ code }) => {
   const [svg, setSvg] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
+  // Code the current svg/error belongs to; export waits until it catches up.
+  const [settledCode, setSettledCode] = useState<string | null>(null);
+  const pending = settledCode !== code || undefined;
   const elementId = useRef(`mermaid-${Math.random().toString(36).substring(2, 9)}`);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -29,6 +32,7 @@ export const MermaidElement: React.FC<MermaidElementProps> = ({ code }) => {
     let active = true;
 
     if (!code.trim()) {
+      setSettledCode(code);
       setSvg('<span class="text-gray-400 italic">空の図 (Double-click to edit)</span>');
       setError(null);
       return;
@@ -48,10 +52,12 @@ export const MermaidElement: React.FC<MermaidElementProps> = ({ code }) => {
         const { svg: renderedSvg } = await mermaid.render(elementId.current, code);
         if (active) {
           setSvg(renderedSvg);
+          setSettledCode(code);
         }
       } catch (err) {
         console.error('Mermaid render error:', err);
         if (active) {
+          setSettledCode(code);
           setError((err as Error).message || 'Mermaidのレンダリングに失敗しました');
         }
         // Remove any residue element created by mermaid in case of errors
@@ -88,7 +94,7 @@ export const MermaidElement: React.FC<MermaidElementProps> = ({ code }) => {
 
   if (error) {
     return (
-      <div className="w-full h-full flex flex-col items-center justify-center p-2 text-red-500 font-mono text-xs border border-red-200 bg-red-50 rounded overflow-auto select-text">
+      <div data-pending={pending} className="w-full h-full flex flex-col items-center justify-center p-2 text-red-500 font-mono text-xs border border-red-200 bg-red-50 rounded overflow-auto select-text">
         <span className="font-bold mb-1">Mermaidエラー:</span>
         <pre className="whitespace-pre-wrap text-[10px] text-left w-full max-h-full overflow-auto">{error}</pre>
       </div>
@@ -98,6 +104,7 @@ export const MermaidElement: React.FC<MermaidElementProps> = ({ code }) => {
   return (
     <div
       ref={containerRef}
+      data-pending={pending}
       className="mermaid-element-container w-full h-full flex items-center justify-center overflow-hidden select-none pointer-events-none"
       dangerouslySetInnerHTML={{ __html: svg || '<div class="text-gray-400 animate-pulse text-xs">図を生成中...</div>' }}
     />

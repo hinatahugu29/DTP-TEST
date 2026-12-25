@@ -28,10 +28,14 @@ export const TypstElement: React.FC<TypstElementProps> = ({
 
   const [svg, setSvg] = useState<string>(() => svgCache.get(cacheKey) ?? '');
   const [error, setError] = useState<string | null>(null);
+  // Source the current svg/error belongs to; export waits until it catches up.
+  const [settledKey, setSettledKey] = useState(() => (svgCache.has(cacheKey) ? cacheKey : ''));
+  const pending = settledKey !== cacheKey || undefined;
 
   useEffect(() => {
     const trimmed = source.trim();
     if (!trimmed) {
+      setSettledKey(cacheKey);
       setSvg('');
       setError(null);
       return;
@@ -39,12 +43,14 @@ export const TypstElement: React.FC<TypstElementProps> = ({
 
     const cached = svgCache.get(cacheKey);
     if (cached !== undefined) {
+      setSettledKey(cacheKey);
       setSvg(cached);
       setError(null);
       return;
     }
 
     if (!isTauriRuntime()) {
+      setSettledKey(cacheKey);
       setError('Typst の組版レンダリングはデスクトップアプリ（Tauri）実行時に有効になります。');
       return;
     }
@@ -66,11 +72,13 @@ export const TypstElement: React.FC<TypstElementProps> = ({
             if (firstKey !== undefined) svgCache.delete(firstKey);
           }
           svgCache.set(cacheKey, rendered);
+          setSettledKey(cacheKey);
           setSvg(rendered);
           setError(null);
         })
         .catch((err) => {
           if (cancelled) return;
+          setSettledKey(cacheKey);
           setError(typeof err === 'string' ? err : String(err));
         });
     }, delay);
@@ -83,7 +91,7 @@ export const TypstElement: React.FC<TypstElementProps> = ({
 
   if (error) {
     return (
-      <div className="w-full h-full p-2 text-[10px] font-mono text-rose-700 bg-rose-50/90 border border-rose-300 rounded overflow-auto whitespace-pre-wrap">
+      <div data-pending={pending} className="w-full h-full p-2 text-[10px] font-mono text-rose-700 bg-rose-50/90 border border-rose-300 rounded overflow-auto whitespace-pre-wrap">
         <div className="font-bold mb-0.5">
           {isTauriRuntime() ? 'Typst コンパイルエラー' : 'Typst プレビュー不可'}
         </div>
@@ -93,7 +101,9 @@ export const TypstElement: React.FC<TypstElementProps> = ({
   }
 
   if (!svg) {
-    return isPrint ? null : (
+    return isPrint ? (
+      <div data-pending={pending} />
+    ) : (
       <div className="w-full h-full flex items-center justify-center text-[10px] text-slate-400 italic">
         Typst コードを入力...
       </div>
@@ -102,6 +112,7 @@ export const TypstElement: React.FC<TypstElementProps> = ({
 
   return (
     <div
+      data-pending={pending}
       className="w-full [&>svg]:w-full [&>svg]:h-auto [&>svg]:block"
       dangerouslySetInnerHTML={{ __html: svg }}
     />

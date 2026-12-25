@@ -197,4 +197,32 @@ describe('useDocumentStore', () => {
     expect(useDocumentStore.getState().variables).toEqual({ writer: 'A', title: 'T' });
     expect(useDocumentStore.getState().elements[0].text).toBe('{{writer}} {{writer | 不明}} {{title}}');
   });
+
+  it('updates every element of a style but keeps individual changes', () => {
+    const store = useDocumentStore.getState();
+    const [a, b, c] = [store.addElement('text'), store.addElement('text'), store.addElement('text')];
+    store.applyTextStyle('style-h1', [a.id, b.id, c.id]);
+    store.updateElement(b.id, { color: '#ff0000' });
+    store.updateElement(a.id, { color: '#00ff00', fontSize: 40 });
+    store.redefineTextStyle('style-h1', a.id);
+    const els = useDocumentStore.getState().elements;
+    expect(els.map((el) => [el.fontSize, el.color])).toEqual([
+      [40, '#00ff00'],
+      [40, '#ff0000'],
+      [40, '#00ff00'],
+    ]);
+    useDocumentStore.getState().undo();
+    const undone = useDocumentStore.getState();
+    expect(undone.elements[2].fontSize).toBe(28);
+    expect(undone.textStyles[0].props.fontSize).toBe(28);
+  });
+
+  it('never puts merge records into an imported project', () => {
+    const store = useDocumentStore.getState();
+    store.setMergeData({ fileName: 'a.csv', columns: ['n'], records: [{ n: '1' }, { n: '2' }] });
+    store.setMergePreviewIndex(5);
+    expect(useDocumentStore.getState().mergePreviewIndex).toBe(1);
+    store.importProjectData({ ...store.getPersistableData() });
+    expect(useDocumentStore.getState().mergeData).toBeNull();
+  });
 });
