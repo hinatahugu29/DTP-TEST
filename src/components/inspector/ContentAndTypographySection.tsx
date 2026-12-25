@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   AlignCenter,
   AlignJustify,
@@ -10,6 +10,7 @@ import {
   Maximize2,
   Upload,
 } from 'lucide-react';
+import { useDocumentStore } from '../../store/useDocumentStore';
 import { DTPElement } from '../../types';
 import { MarkdownToolbar } from '../MarkdownToolbar';
 import { EditResult, insertRowBelow, moveToAdjacentCell } from '../../utils/markdownTable';
@@ -92,6 +93,15 @@ export const ContentAndTypographySection: React.FC<ContentAndTypographySectionPr
   const contentTextareaRef = useRef<HTMLTextAreaElement>(null);
   const pendingSelectionRef = useRef<{ start: number; end: number } | null>(null);
   const [floatingEditorOpen, setFloatingEditorOpen] = useState(false);
+
+  // Double-clicking an element on the canvas asks for its editor.
+  const contentEditRequest = useDocumentStore((s) => s.contentEditRequest);
+  const setContentEditRequest = useDocumentStore((s) => s.setContentEditRequest);
+  useEffect(() => {
+    if (contentEditRequest !== element.id) return;
+    setFloatingEditorOpen(true);
+    setContentEditRequest(null);
+  }, [contentEditRequest, element.id, setContentEditRequest]);
 
   useLayoutEffect(() => {
     const sel = pendingSelectionRef.current;

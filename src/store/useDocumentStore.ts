@@ -169,6 +169,8 @@ export interface DocumentState {
   copiedElements: DTPElement[];
   /** Text frame waiting for the user to pick where its text continues. */
   linkingFromId: string | null;
+  /** Element whose content editor the inspector should open. */
+  contentEditRequest: string | null;
   zoom: number;
   snapToGrid: boolean;
 
@@ -213,6 +215,8 @@ export interface DocumentState {
   redefineTextStyle: (styleId: string, elementId: string) => void;
   renameTextStyle: (styleId: string, name: string) => void;
   deleteTextStyle: (styleId: string) => void;
+
+  setContentEditRequest: (id: string | null) => void;
 
   // Actions — Text threads. Those returning a string explain why they did nothing.
   setLinkingFromId: (id: string | null) => void;
@@ -306,6 +310,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
   activePageId: 'page-1',
   copiedElements: [],
   linkingFromId: null,
+  contentEditRequest: null,
   zoom: 0.85,
   snapToGrid: true,
 
@@ -493,6 +498,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       ),
     })),
 
+  setContentEditRequest: (contentEditRequest) => set({ contentEditRequest }),
   setLinkingFromId: (linkingFromId) => set({ linkingFromId }),
 
   linkTextFrames: (fromId, toId) => {

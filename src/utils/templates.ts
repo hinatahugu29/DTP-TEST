@@ -427,7 +427,8 @@ Web技術の進化とデザイン手法の融合が生み出す、新しいDeskt
     name: 'モダン ミニマル名刺',
     description: '両面使いできる、高級感あるディープスレート調のビジネスカード。',
     preset: 'BusinessCard',
-    isLandscape: true,
+    // This preset is wider than tall to begin with.
+    isLandscape: false,
     pages: [
       { id: 'bc-page-1', name: '名刺（表面）', backgroundColor: '#0f172a' } // Dark background
     ],
