@@ -45,7 +45,11 @@
 
 ## 使いはじめる
 
-インストーラーはまだ公開していないため、ソースコードから用意します。[Node.js](https://nodejs.org/) が必要です。
+**Windows（64ビット）で使う**: [最新版のダウンロードページ](https://github.com/hinatahugu29/DTP-TEST/releases/latest)から、`setup.exe` で終わるファイルをダウンロードして実行します。コード署名をしていないため、Windows の警告が出ることがあります。
+
+### ソースコードから動かす
+
+[Node.js](https://nodejs.org/) が必要です。
 
 ```bash
 npm install
