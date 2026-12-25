@@ -6,6 +6,7 @@ import { Inspector } from './components/Inspector';
 import { ResizeHandle } from './components/ResizeHandle';
 import { TEMPLATES } from './utils/templates';
 import { PrintDeck } from './components/PrintDeck';
+import { DetachedContentEditor } from './components/DetachedContentEditor';
 import { RestorePointsDialog } from './components/RestorePointsDialog';
 import { isTauriRuntime } from './utils/fileOutput';
 import { getSheetLayout } from './utils/printLayout';
@@ -463,6 +464,8 @@ export default function App() {
         records={isOutputting && mergeData ? mergeData.records : SINGLE_COPY}
         visible={isPrinting}
       />
+
+      <DetachedContentEditor />
 
       {historyOpen && (
         <RestorePointsDialog

@@ -1,3 +1,4 @@
+mod editor_window;
 mod pdf_export;
 mod typst_renderer;
 
@@ -7,6 +8,7 @@ pub fn run() {
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_fs::init())
     .invoke_handler(tauri::generate_handler![
+      editor_window::close_editor_window,
       pdf_export::print_to_pdf,
       typst_renderer::render_typst_svg
     ])
@@ -18,6 +20,7 @@ pub fn run() {
             .build(),
         )?;
       }
+      editor_window::create_main_window(app.handle())?;
       Ok(())
     })
     .run(tauri::generate_context!())

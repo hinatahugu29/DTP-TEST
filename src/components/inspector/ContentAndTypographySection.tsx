@@ -16,6 +16,7 @@ import { MarkdownToolbar } from '../MarkdownToolbar';
 import { EditResult, insertRowBelow, moveToAdjacentCell } from '../../utils/markdownTable';
 import { ColorSwatches } from './ColorSwatches';
 import { VariableInsertBar } from './VariableInsertBar';
+import { openDetachedEditor } from '../DetachedContentEditor';
 import { FloatingContentEditor } from './FloatingContentEditor';
 import { TextStyleBar } from './TextStyleBar';
 import { DEFAULT_WRAP_GAP } from '../../utils/textWrap';
@@ -99,7 +100,9 @@ export const ContentAndTypographySection: React.FC<ContentAndTypographySectionPr
   const setContentEditRequest = useDocumentStore((s) => s.setContentEditRequest);
   useEffect(() => {
     if (contentEditRequest !== element.id) return;
-    setFloatingEditorOpen(true);
+    // An editor in its own window is already out there: use that one.
+    if (useDocumentStore.getState().detachedEditorId !== null) openDetachedEditor(element.id);
+    else setFloatingEditorOpen(true);
     setContentEditRequest(null);
   }, [contentEditRequest, element.id, setContentEditRequest]);
 
@@ -186,12 +189,12 @@ export const ContentAndTypographySection: React.FC<ContentAndTypographySectionPr
             </span>
             <button
               type="button"
-              onClick={() => setFloatingEditorOpen(true)}
+              onClick={() => setContentEditRequest(element.id)}
               className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-indigo-600/30 border border-slate-700 hover:border-indigo-500/60 text-[10px] text-indigo-300 font-medium transition cursor-pointer"
-              title="独立フローティングウィンドウで大きく編集する（ライブプレビュー対応）"
+              title="大きな画面で編集する（ライブプレビュー対応、別ウィンドウにもできます）"
             >
               <Maximize2 size={10} />
-              <span>独立窓で開く</span>
+              <span>大きな画面で編集</span>
             </button>
           </div>
           {floatingEditorOpen && (
@@ -199,6 +202,9 @@ export const ContentAndTypographySection: React.FC<ContentAndTypographySectionPr
               element={element}
               onUpdate={onUpdate}
               onClose={() => setFloatingEditorOpen(false)}
+              onDetach={() => {
+                if (openDetachedEditor(element.id)) setFloatingEditorOpen(false);
+              }}
             />
           )}
           {element.type === 'markdown' && (
