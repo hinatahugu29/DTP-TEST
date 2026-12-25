@@ -1191,7 +1191,8 @@ export const Canvas: React.FC<CanvasProps> = ({
                       >
                         {/* Selected overlay tools */}
                         {isSelected && !isElementLocked && (
-                          <div className="absolute -top-7 left-1/2 -translate-x-1/2 bg-indigo-600 text-white rounded px-2 py-0.5 text-[10px] font-bold flex items-center gap-1.5 shadow-md shadow-indigo-950/30 select-none z-[100] dtp-no-print">
+                          // Below the element: above it, this would cover the rotate handle.
+                          <div className="absolute top-full mt-2 left-1/2 -translate-x-1/2 pointer-events-none whitespace-nowrap bg-indigo-600 text-white rounded px-2 py-0.5 text-[10px] font-bold flex items-center gap-1.5 shadow-md shadow-indigo-950/30 select-none z-[100] dtp-no-print">
                             <Move size={10} />
                             <span>X:{Math.round(el.x)} Y:{Math.round(el.y)}</span>
                             {el.rotation > 0 && <span className="font-mono text-[9px] text-indigo-200">({el.rotation}°)</span>}
@@ -1199,7 +1200,7 @@ export const Canvas: React.FC<CanvasProps> = ({
                         )}
 
                         {isSelected && isElementLocked && (
-                          <div className="absolute -top-7 left-1/2 -translate-x-1/2 bg-slate-700 text-white rounded px-2 py-0.5 text-[10px] font-bold flex items-center gap-1 shadow-md select-none z-[100] dtp-no-print">
+                          <div className="absolute -top-7 left-1/2 -translate-x-1/2 pointer-events-none whitespace-nowrap bg-slate-700 text-white rounded px-2 py-0.5 text-[10px] font-bold flex items-center gap-1 shadow-md select-none z-[100] dtp-no-print">
                             <Lock size={10} className="text-amber-400" />
                             <span>ロック中 (Locked)</span>
                           </div>
