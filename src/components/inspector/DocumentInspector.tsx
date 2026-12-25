@@ -20,6 +20,7 @@ interface DocumentInspectorProps {
 }
 
 const SHORTCUTS: [string, string][] = [
+  ['ダブルクリック', '内容を大きな画面で編集'],
   ['ドラッグ (余白から)', '範囲選択'],
   ['Shift + クリック / ドラッグ', '選択に追加'],
   ['Shift + 移動ドラッグ', 'X / Y 軸に固定'],

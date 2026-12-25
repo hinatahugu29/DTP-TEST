@@ -94,6 +94,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   const linkingFromId = useDocumentStore((s) => s.linkingFromId);
   const setLinkingFromId = useDocumentStore((s) => s.setLinkingFromId);
   const linkTextFrames = useDocumentStore((s) => s.linkTextFrames);
+  const setContentEditRequest = useDocumentStore((s) => s.setContentEditRequest);
   const addLinkedFrame = useDocumentStore((s) => s.addLinkedFrame);
   const linkSource = elements.find((el) => el.id === linkingFromId);
   const [linkProblem, setLinkProblem] = useState<string | null>(null);
@@ -795,6 +796,17 @@ export const Canvas: React.FC<CanvasProps> = ({
     };
   }, [dragState, zoom, snapToGrid, elements, onUpdateElement, onUpdateElements, marginSize, mmToPx, bleedPx, pageW, pageH]);
 
+  const handleElementMouseDown = (e: React.MouseEvent, el: DTPElement) => {
+    handleDragStart(e, el.id, 'move');
+    // The second press of a double-click. The dblclick event itself is lost on
+    // elements that redraw their HTML when the first press selects them.
+    if (e.detail !== 2 || isSpaceHeld || linkSource || e.shiftKey || el.locked) return;
+    if (el.type === 'image' || el.type === 'shape') return;
+    // A grouped element is selected with its group; its editor needs it alone.
+    setSelectedElementIds([el.id]);
+    setContentEditRequest(el.id);
+  };
+
   const handleDragStart = (e: React.MouseEvent, elId: string, dragType: 'move' | 'resize' | 'rotate', handle: string | null = null) => {
     // While panning, dragging over an element must not grab it.
     if (isSpaceHeld) return;
@@ -1099,7 +1111,7 @@ export const Canvas: React.FC<CanvasProps> = ({
                       <div
                         id={`element-${el.id}`}
                         key={el.id}
-                        onMouseDown={isMasterElement ? undefined : (e) => handleDragStart(e, el.id, 'move')}
+                        onMouseDown={isMasterElement ? undefined : (e) => handleElementMouseDown(e, el)}
                         className={`absolute flex select-none group transition-shadow ${
                           isSelected 
                             ? 'ring-2 ring-indigo-500 z-50' 
