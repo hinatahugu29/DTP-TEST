@@ -1,0 +1,262 @@
+import React from 'react';
+import DOMPurify from 'dompurify';
+import { DTPElement } from '../types';
+import { renderShape, getFontFamilyStyle } from '../utils/renderShape';
+import { KatexElement } from './KatexElement';
+import { MermaidElement } from './MermaidElement';
+import { LightweightMarkdown } from './LightweightMarkdown';
+
+interface ElementContentProps {
+  element: DTPElement;
+  /** 1-based page number, for {{page}} token substitution. */
+  pageIndex: number;
+  /** Total (normal) page count, for {{pages}} token substitution. */
+  totalPages: number;
+  /** All elements, used to compute text-wrap floats around images/shapes. */
+  allElements?: DTPElement[];
+  /** When true, render for the print/export container (no editor placeholders). */
+  isPrint?: boolean;
+}
+
+const boxShadowValue = (shadow: DTPElement['boxShadow']): string => {
+  switch (shadow) {
+    case 'sm':
+      return '0 1px 2px rgba(0,0,0,0.05)';
+    case 'md':
+      return '0 4px 6px -1px rgba(0,0,0,0.1)';
+    case 'lg':
+      return '0 10px 15px -3px rgba(0,0,0,0.1)';
+    case 'xl':
+      return '0 20px 25px -5px rgba(0,0,0,0.1)';
+    default:
+      return 'none';
+  }
+};
+
+const substituteTokens = (text: string, pageIndex: number, totalPages: number): string =>
+  text.replace(/\{\{page\}\}/g, String(pageIndex)).replace(/\{\{pages\}\}/g, String(totalPages));
+
+// Screen-only floats that push wrapped text around overlapping images/shapes.
+// Marked dtp-no-print so print/export layout is unaffected (matches prior behavior).
+const renderWrapFloats = (el: DTPElement, allElements: DTPElement[]) => {
+  const others = allElements.filter(
+    (other) =>
+      other.id !== el.id &&
+      other.pageId === el.pageId &&
+      other.visible &&
+      (other.type === 'image' || other.type === 'shape'),
+  );
+  return others.map((other) => {
+    const overlapX1 = Math.max(el.x, other.x);
+    const overlapY1 = Math.max(el.y, other.y);
+    const overlapX2 = Math.min(el.x + el.width, other.x + other.width);
+    const overlapY2 = Math.min(el.y + el.height, other.y + other.height);
+
+    if (overlapX1 < overlapX2 && overlapY1 < overlapY2) {
+      const relativeX = overlapX1 - el.x;
+      const relativeY = overlapY1 - el.y;
+      const overlapW = overlapX2 - overlapX1;
+      const overlapH = overlapY2 - overlapY1;
+      const isLeft = other.x + other.width / 2 < el.x + el.width / 2;
+
+      return (
+        <div
+          key={`wrap-${other.id}`}
+          style={{
+            float: isLeft ? 'left' : 'right',
+            width: `${overlapW}px`,
+            height: `${overlapH}px`,
+            marginTop: `${relativeY}px`,
+            marginLeft: isLeft ? '0' : `${relativeX}px`,
+            marginRight: isLeft ? `${el.width - (relativeX + overlapW)}px` : '0',
+            shapeOutside: 'inset(0px)',
+            pointerEvents: 'none',
+            backgroundColor: 'transparent',
+          }}
+          className="dtp-no-print"
+        />
+      );
+    }
+    return null;
+  });
+};
+
+/**
+ * Renders the inner content box of a single element (padding/background/border/
+ * shadow wrapper plus type-specific body). Shared by the on-screen Canvas and
+ * the print/export container so all 7 element types — including Mermaid — render
+ * identically in the editor and in exported PDF/PNG.
+ *
+ * Callers own the outer absolutely-positioned wrapper (left/top/width/height/
+ * rotation/opacity) and any selection chrome.
+ */
+export const ElementContent: React.FC<ElementContentProps> = ({
+  element: el,
+  pageIndex,
+  totalPages,
+  allElements,
+  isPrint = false,
+}) => {
+  const filterStyle =
+    el.type === 'image' && el.imageFilters
+      ? {
+          filter: `brightness(${el.imageFilters.brightness}%) contrast(${el.imageFilters.contrast}%) saturate(${el.imageFilters.saturate}%) grayscale(${el.imageFilters.grayscale}%) blur(${el.imageFilters.blur}px)`,
+        }
+      : undefined;
+
+  const showFloats = !isPrint && el.textWrapEnabled && allElements;
+
+  // Content position within the box. LaTeX/Mermaid default to centered (their
+  // historical look); everything else defaults to top-left so existing designs
+  // are unchanged until the user picks an alignment.
+  const centerDefault = el.type === 'latex' || el.type === 'mermaid';
+  const alignH = el.alignH ?? (centerDefault ? 'center' : 'left');
+  const alignV = el.alignV ?? (centerDefault ? 'center' : 'top');
+  const justifyContent = alignH === 'center' ? 'center' : alignH === 'right' ? 'flex-end' : 'flex-start';
+  const alignItems = alignV === 'center' ? 'center' : alignV === 'bottom' ? 'flex-end' : 'flex-start';
+
+  return (
+    <div
+      className="w-full h-full relative overflow-hidden"
+      style={{
+        display: 'flex',
+        justifyContent,
+        alignItems,
+        padding: `${el.padding || 0}px`,
+        backgroundColor: el.backgroundColor || 'transparent',
+        borderWidth: el.borderWidth ? `${el.borderWidth}px` : '0px',
+        borderStyle: el.borderStyle || 'none',
+        borderColor: el.borderColor || 'transparent',
+        borderRadius: `${el.borderRadius || 0}px`,
+        boxShadow: boxShadowValue(el.boxShadow),
+        boxSizing: 'border-box',
+      }}
+    >
+      {/* 1. TEXT */}
+      {el.type === 'text' && (
+        <div
+          className="w-full select-none select-text outline-none whitespace-pre-wrap leading-normal"
+          style={{
+            fontSize: `${el.fontSize || 14}px`,
+            fontWeight: el.fontWeight || 'normal',
+            fontStyle: el.fontStyle || 'normal',
+            textAlign: el.textAlign || 'left',
+            color: el.color || '#000000',
+            lineHeight: el.lineHeight || 1.4,
+            letterSpacing: el.letterSpacing ? `${el.letterSpacing}px` : 'normal',
+            fontFamily: getFontFamilyStyle(el.fontFamily),
+            columnCount: el.columnCount || 1,
+            columnGap: el.columnCount && el.columnCount > 1 ? '16px' : 'normal',
+          }}
+        >
+          {showFloats && renderWrapFloats(el, allElements!)}
+          {substituteTokens(el.text || (isPrint ? '' : 'テキストを入力...'), pageIndex, totalPages)}
+        </div>
+      )}
+
+      {/* 2. MARKDOWN */}
+      {el.type === 'markdown' && (
+        <div
+          className="w-full"
+          style={{
+            fontSize: `${el.fontSize || 13}px`,
+            color: el.color || '#000000',
+            textAlign: el.textAlign || 'left',
+            fontFamily: getFontFamilyStyle(el.fontFamily),
+            columnCount: el.columnCount || 1,
+            columnGap: el.columnCount && el.columnCount > 1 ? '16px' : 'normal',
+          }}
+        >
+          {showFloats && renderWrapFloats(el, allElements!)}
+          <LightweightMarkdown
+            content={substituteTokens(el.text || '', pageIndex, totalPages)}
+            codeColor={el.codeColor}
+            linkColor={el.linkColor}
+            tableHeaderColor={el.tableHeaderColor}
+          />
+        </div>
+      )}
+
+      {/* 3. LATEX */}
+      {/* KaTeX builds its output entirely in `em` units, so setting the
+          container's font-size scales the whole formula (fractions,
+          sub/superscripts, etc.) together while preserving their relative
+          proportions — this is the standard way to resize KaTeX output. */}
+      {el.type === 'latex' && (
+        <div style={{ color: el.color || '#000000', maxWidth: '100%', fontSize: `${el.fontSize || 13}px` }}>
+          <KatexElement formula={el.text || ''} />
+        </div>
+      )}
+
+      {/* 4. HTML */}
+      {/* fontSize drives a `zoom` factor (relative to a 16px baseline —
+          typical default browser sizing, what most standalone HTML is
+          designed against) instead of just setting the CSS font-size
+          property. zoom scales the whole rendered block uniformly — headings
+          with their own hardcoded px sizes, borders, padding, margins, all of
+          it — so a pasted HTML snippet keeps its authored proportions while
+          still responding to the Font Size control, the same way LaTeX and
+          Markdown headings scale relative to their element's size. Plain
+          `font-size` would only affect text that doesn't declare its own
+          size, leaving hardcoded headings/etc. inert.
+
+          `transform: scale` was tried instead and reverted: since it lays
+          out content at a fixed reference width and then visually scales the
+          result, it leaves empty space on the right/bottom whenever scale
+          isn't exactly 1 (the box's reserved area no longer matches the
+          scaled content's footprint). `zoom` re-runs layout at the scaled
+          size within the box's *actual* width, so content always reflows to
+          fill the box edge-to-edge — more lines at a bigger size, same as
+          how the Text/Markdown elements already behave when fontSize grows.
+          That reflow is normal (not a bug): a heading rendered 2x bigger in
+          the same physical-width box legitimately needs more vertical space,
+          same as it would on any web page. */}
+      {el.type === 'html' && (
+        <div
+          className="w-full h-full overflow-auto dtp-custom-html-block"
+          style={{ zoom: (el.fontSize || 16) / 16, ...(el.color ? { color: el.color } : {}) }}
+          dangerouslySetInnerHTML={{
+            // Sanitized: this HTML may come from an imported .dtp file authored
+            // by someone else (e.g. a shared template), not just the current user.
+            __html: DOMPurify.sanitize(
+              el.text || (isPrint ? '' : '<div class="text-gray-400 italic">No HTML configured</div>'),
+              { USE_PROFILES: { html: true, svg: true, svgFilters: true } },
+            ),
+          }}
+        />
+      )}
+
+      {/* 5. IMAGE */}
+      {el.type === 'image' &&
+        (el.imageUrl ? (
+          <img
+            src={el.imageUrl}
+            alt="DTP Graphic"
+            className="w-full h-full object-cover select-none pointer-events-none"
+            style={filterStyle}
+            referrerPolicy="no-referrer"
+          />
+        ) : isPrint ? null : (
+          <div className="w-full h-full bg-slate-100 flex flex-col items-center justify-center text-slate-400 border border-dashed border-slate-300 rounded p-2 text-center">
+            <span className="text-[10px]">画像URLをインスペクタで設定</span>
+          </div>
+        ))}
+
+      {/* 6. SHAPE */}
+      {el.type === 'shape' && (
+        <div className="w-full h-full select-none pointer-events-none">{renderShape(el)}</div>
+      )}
+
+      {/* 7. MERMAID */}
+      {/* Like image/shape, the diagram always fills the box and scales with
+          it (up or down, preserving aspect ratio) rather than sitting at a
+          fixed intrinsic size — alignH/alignV don't apply here for the same
+          reason they don't apply to image/shape. */}
+      {el.type === 'mermaid' && (
+        <div className="w-full h-full p-2 overflow-hidden bg-transparent rounded">
+          <MermaidElement code={el.text || ''} />
+        </div>
+      )}
+    </div>
+  );
+};

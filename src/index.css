@@ -1,0 +1,149 @@
+/* Self-hosted fonts (bundled via @fontsource → works offline / in Tauri).
+   Latin subset only; Japanese text uses OS-provided Yu Gothic / Yu Mincho. */
+@import "@fontsource/inter/latin-300.css";
+@import "@fontsource/inter/latin-400.css";
+@import "@fontsource/inter/latin-500.css";
+@import "@fontsource/inter/latin-600.css";
+@import "@fontsource/inter/latin-700.css";
+@import "@fontsource/inter/latin-800.css";
+@import "@fontsource/space-grotesk/latin-400.css";
+@import "@fontsource/space-grotesk/latin-500.css";
+@import "@fontsource/space-grotesk/latin-600.css";
+@import "@fontsource/space-grotesk/latin-700.css";
+@import "@fontsource/playfair-display/latin-400.css";
+@import "@fontsource/playfair-display/latin-700.css";
+@import "@fontsource/playfair-display/latin-400-italic.css";
+@import "@fontsource/cormorant-garamond/latin-400.css";
+@import "@fontsource/cormorant-garamond/latin-600.css";
+@import "@fontsource/cormorant-garamond/latin-400-italic.css";
+@import "@fontsource/jetbrains-mono/latin-300.css";
+@import "@fontsource/jetbrains-mono/latin-400.css";
+@import "@fontsource/jetbrains-mono/latin-500.css";
+@import "@fontsource/jetbrains-mono/latin-600.css";
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Space Grotesk", sans-serif;
+  --font-serif: "Playfair Display", "Cormorant Garamond", Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+/* Custom styles for DTP Editor */
+
+/* Rulers and Guidelines */
+.dtp-ruler-tick {
+  position: absolute;
+  background-color: #2A2A2A;
+}
+
+/* Custom Scrollbar for editing feel */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #161616;
+}
+::-webkit-scrollbar-thumb {
+  background: #2A2A2A;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #D4AF37;
+}
+
+/* Grid drawing background */
+.dtp-grid-bg {
+  background-size: 24px 24px;
+  background-image: 
+    linear-gradient(to right, rgba(212, 175, 55, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(212, 175, 55, 0.04) 1px, transparent 1px);
+}
+
+.dtp-dot-bg {
+  background-size: 24px 24px;
+  /* Slate dots at a clearly visible density; the wrapper no longer applies an
+     extra opacity multiplier (previously 0.12 * 0.5 = ~6% alpha, invisible on
+     a white page). */
+  background-image: radial-gradient(rgba(100, 116, 139, 0.4) 1.5px, transparent 1.5px);
+}
+
+/* Print Specific Configuration for Flawless PDF Export */
+@media print {
+  /* Hide all toolbars, sidebars, grids, selections, and menus */
+  body, html {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+  }
+
+  /* Hide DTP Editor UI */
+  #dtp-editor-chrome,
+  #dtp-sidebar-left,
+  #dtp-sidebar-right,
+  #dtp-toolbar,
+  .dtp-no-print {
+    display: none !important;
+  }
+
+  /* The app root normally clips to the viewport height (h-screen + overflow-
+     hidden) for the on-screen editor. During print that clip would silently
+     cap the print engine's output to ~1 screen height's worth of content
+     regardless of how many pages #dtp-print-container actually lays out
+     underneath it — drop it here as a safety net (App.tsx already removes it
+     via React state before calling window.print(), this covers print
+     triggered any other way, e.g. Ctrl+P). */
+  #dtp-app-root {
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  /* Show only the printable pages */
+  #dtp-print-container {
+    display: block !important;
+    background: #ffffff !important;
+    width: 100% !important;
+    height: auto !important;
+    position: static !important;
+    overflow: visible !important;
+  }
+
+  /* Ensure pages break correctly. Note: page-break-after / break-after are
+     intentionally NOT forced here with !important — App.tsx already sets the
+     correct per-page inline value ('always' for all but the last page,
+     'avoid' for the last), and an !important here would override that inline
+     value on every page including the last, adding a trailing blank page. */
+  .dtp-printable-page {
+    display: block !important;
+    position: relative !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    background-color: #ffffff !important;
+    /* Reset zoom/scales for native PDF rendering */
+    transform: none !important;
+    left: 0 !important;
+    top: 0 !important;
+  }
+
+  /* Make sure background colors render properly in PDFs */
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}
+
+/* Mermaid scale-to-fit inside DTP elements */
+.mermaid-element-container svg {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100% !important;
+  max-height: 100% !important;
+}
+
