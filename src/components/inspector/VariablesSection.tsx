@@ -7,6 +7,7 @@ export const VariablesSection: React.FC = () => {
   const variables = useDocumentStore((s) => s.variables);
   const showVariablePreview = useDocumentStore((s) => s.showVariablePreview);
   const setVariable = useDocumentStore((s) => s.setVariable);
+  const renameVariable = useDocumentStore((s) => s.renameVariable);
   const deleteVariable = useDocumentStore((s) => s.deleteVariable);
   const setShowVariablePreview = useDocumentStore((s) => s.setShowVariablePreview);
 
@@ -14,7 +15,19 @@ export const VariablesSection: React.FC = () => {
   const [newValue, setNewValue] = useState('');
   const [showSystemList, setShowSystemList] = useState(false);
 
+  // Key being renamed and its draft text
+  const [renaming, setRenaming] = useState<{ key: string; draft: string } | null>(null);
+
   const entries = Object.entries(variables);
+
+  const renameTarget = renaming ? sanitizeVariableKey(renaming.draft) : '';
+  const renameConflict =
+    renaming !== null && renameTarget !== renaming.key && Object.hasOwn(variables, renameTarget);
+
+  const commitRename = () => {
+    if (renaming && renameTarget && !renameConflict) renameVariable(renaming.key, renameTarget);
+    setRenaming(null);
+  };
 
   const handleAdd = () => {
     const cleanKey = sanitizeVariableKey(newKey);
@@ -57,9 +70,31 @@ export const VariablesSection: React.FC = () => {
               className="bg-slate-950/50 border border-slate-800 rounded p-1.5 space-y-1"
             >
               <div className="flex items-center justify-between gap-1">
-                <code className="text-[10px] font-mono text-indigo-300 truncate">
-                  {`{{${key}}}`}
-                </code>
+                {renaming?.key === key ? (
+                  <input
+                    autoFocus
+                    value={renaming.draft}
+                    onChange={(e) => setRenaming({ key, draft: e.target.value })}
+                    onBlur={commitRename}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') commitRename();
+                      if (e.key === 'Escape') setRenaming(null);
+                    }}
+                    aria-label="変数名"
+                    title={renameConflict ? 'この変数名はすでに使われています' : undefined}
+                    className={`flex-1 min-w-0 bg-slate-800 border rounded px-1 py-0.5 text-[10px] font-mono text-indigo-300 focus:outline-none ${
+                      renameConflict ? 'border-rose-500' : 'border-indigo-500'
+                    }`}
+                  />
+                ) : (
+                  <button
+                    onClick={() => setRenaming({ key, draft: key })}
+                    className="text-[10px] font-mono text-indigo-300 hover:underline truncate cursor-pointer text-left"
+                    title="クリックして変数名を変更（文書内の参照も更新されます）"
+                  >
+                    {`{{${key}}}`}
+                  </button>
+                )}
                 <button
                   onClick={() => deleteVariable(key)}
                   className="text-slate-500 hover:text-rose-400 p-0.5 rounded transition cursor-pointer"
@@ -80,7 +115,7 @@ export const VariablesSection: React.FC = () => {
         </div>
       ) : (
         <p className="text-[10px] text-slate-500 leading-relaxed">
-          カスタム変数を追加すると、テキスト・Markdown・HTML・LaTeX・Mermaid・画像URL で{' '}
+          カスタム変数を追加すると、テキスト・Markdown・HTML・LaTeX・Typst・Mermaid・画像URL で{' '}
           <code className="text-indigo-300 font-mono">{'{{キー}}'}</code> や{' '}
           <code className="text-indigo-300 font-mono">{'{{キー | 既定値}}'}</code>{' '}
           として展開できます。

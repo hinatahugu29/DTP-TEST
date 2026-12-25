@@ -115,6 +115,15 @@ export function extractVariableKeys(input: string): string[] {
   return Array.from(keys);
 }
 
+/** Rewrite `{{oldKey}}` / `{{oldKey | fallback}}` tokens to use `newKey`. */
+export function renameVariableTokens(input: string, oldKey: string, newKey: string): string {
+  if (!input.includes('{{')) return input;
+  return input.replace(VARIABLE_TOKEN_RE, (token, rawKey: string, fallback?: string) => {
+    if (rawKey.trim() !== oldKey) return token;
+    return fallback === undefined ? `{{${newKey}}}` : `{{${newKey} | ${fallback.trim()}}}`;
+  });
+}
+
 /** Validate a custom variable key (non-empty, no braces/pipes/whitespace). */
 export function sanitizeVariableKey(raw: string): string {
   return raw.trim().replace(/[{|}\s]+/g, '_');

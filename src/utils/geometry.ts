@@ -86,6 +86,37 @@ export function resizeRect(
   };
 }
 
+/**
+ * `resizeRect` for a rotated element. The pointer offset is turned into the
+ * element's own axes, and the result is shifted so that the edge or corner
+ * opposite the handle stays put on the page (rotation is around the centre,
+ * which moves whenever the size changes).
+ */
+export function resizeRotatedRect(
+  start: Rect,
+  rotationDeg: number,
+  handle: string,
+  dx: number,
+  dy: number,
+  options: { keepRatio?: boolean } = {},
+): Rect {
+  const rad = (rotationDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const local = resizeRect(start, handle, dx * cos + dy * sin, dy * cos - dx * sin, options);
+
+  const startCx = start.x + start.width / 2;
+  const startCy = start.y + start.height / 2;
+  const shiftX = local.x + local.width / 2 - startCx;
+  const shiftY = local.y + local.height / 2 - startCy;
+  return {
+    x: startCx + shiftX * cos - shiftY * sin - local.width / 2,
+    y: startCy + shiftX * sin + shiftY * cos - local.height / 2,
+    width: local.width,
+    height: local.height,
+  };
+}
+
 /** Snap only the edges `handle` is dragging to the grid; the rest stay put. */
 export function snapResizedEdges(
   rect: Rect,

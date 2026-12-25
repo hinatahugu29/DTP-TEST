@@ -4,6 +4,7 @@ import { createDefaultElement } from '../registry/elementRegistry';
 import { getPageDimensions } from '../utils/geometry';
 import { TEMPLATES } from '../utils/templates';
 import { UserTemplate } from '../utils/projectStorage';
+import { renameVariableTokens } from '../utils/variables';
 
 export interface HistorySnapshot {
   preset: PagePreset;
@@ -164,7 +165,7 @@ export interface DocumentState {
   deletePage: (pageId: string) => void;
   duplicatePage: (pageId: string) => void;
   updatePage: (id: string, updates: Partial<Page>) => void;
-  reorderPages: (pages: Page[]) => void;
+  movePage: (pageId: string, direction: 'up' | 'down') => void;
 
   // Actions — Templates & Project Lifecycle
   loadTemplate: (templateName: string) => void;
@@ -287,14 +288,23 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     const trimmed = newKey.trim();
     if (!trimmed || oldKey === trimmed) return;
     set((state) => {
-      if (!Object.prototype.hasOwnProperty.call(state.variables, oldKey)) return state;
+      if (!Object.hasOwn(state.variables, oldKey)) return state;
+      // Renaming onto an existing key would silently drop that variable.
+      if (Object.hasOwn(state.variables, trimmed)) return state;
       const next: DocumentVariables = {};
       for (const [k, v] of Object.entries(state.variables)) {
         next[k === oldKey ? trimmed : k] = v;
       }
+      const rename = (value: string | undefined) =>
+        value && renameVariableTokens(value, oldKey, trimmed);
       return {
         ...pushHistory(state),
         variables: next,
+        elements: state.elements.map((el) => {
+          const text = rename(el.text);
+          const imageUrl = rename(el.imageUrl);
+          return text === el.text && imageUrl === el.imageUrl ? el : { ...el, text, imageUrl };
+        }),
       };
     });
   },
@@ -361,14 +371,19 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     });
   },
 
-  deleteElements: (ids) => {
-    if (ids.length === 0) return;
-    set((state) => ({
-      ...pushHistory(state),
-      elements: state.elements.filter((el) => !ids.includes(el.id)),
-      selectedElementIds: [],
-    }));
-  },
+  deleteElements: (ids) =>
+    set((state) => {
+      // Locked elements survive, so select-all + Delete can't wipe them.
+      const doomed = new Set(
+        state.elements.filter((el) => ids.includes(el.id) && !el.locked).map((el) => el.id),
+      );
+      if (doomed.size === 0) return state;
+      return {
+        ...pushHistory(state),
+        elements: state.elements.filter((el) => !doomed.has(el.id)),
+        selectedElementIds: state.selectedElementIds.filter((id) => !doomed.has(id)),
+      };
+    }),
 
   reorderElement: (id, direction) =>
     set((state) => {
@@ -618,7 +633,18 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       pages: state.pages.map((p) => (p.id === id ? { ...p, ...updates } : p)),
     })),
 
-  reorderPages: (pages) => set({ pages }),
+  movePage: (pageId, direction) =>
+    set((state) => {
+      // Swap with the neighbouring normal page; master pages may sit between
+      // them in the array but have no place in the page order.
+      const order = state.pages.flatMap((p, i) => (p.isMaster ? [] : [i]));
+      const from = order.findIndex((i) => state.pages[i].id === pageId);
+      const to = from + (direction === 'up' ? -1 : 1);
+      if (from === -1 || to < 0 || to >= order.length) return state;
+      const pages = [...state.pages];
+      [pages[order[from]], pages[order[to]]] = [pages[order[to]], pages[order[from]]];
+      return { ...pushHistory(state), pages };
+    }),
 
   loadTemplate: (templateName) => {
     const template = TEMPLATES.find((t) => t.name === templateName);

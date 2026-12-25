@@ -160,4 +160,41 @@ describe('useDocumentStore', () => {
       expect(new Set(elements.map((el) => el.id)).size).toBe(elements.length);
     }
   });
+
+  it('keeps locked elements when deleting a selection', () => {
+    const locked = useDocumentStore.getState().addElement('text');
+    useDocumentStore.getState().toggleLock(locked.id);
+    useDocumentStore.getState().addElement('text');
+    useDocumentStore.getState().selectAllOnActivePage();
+    useDocumentStore.getState().deleteElements(useDocumentStore.getState().selectedElementIds);
+    const state = useDocumentStore.getState();
+    expect(state.elements.map((el) => el.id)).toEqual([locked.id]);
+    expect(state.selectedElementIds).toEqual([locked.id]);
+  });
+
+  it('moves pages past master pages and stops at the ends', () => {
+    useDocumentStore.getState().addMasterPage();
+    useDocumentStore.getState().addPage();
+    const second = useDocumentStore.getState().pages[2].id;
+    const order = () => useDocumentStore.getState().pages.filter((p) => !p.isMaster).map((p) => p.id);
+    useDocumentStore.getState().movePage(second, 'up');
+    expect(order()).toEqual([second, 'page-1']);
+    const steps = useDocumentStore.getState().past.length;
+    useDocumentStore.getState().movePage(second, 'up');
+    expect(useDocumentStore.getState().past).toHaveLength(steps);
+    useDocumentStore.getState().undo();
+    expect(order()).toEqual(['page-1', second]);
+  });
+
+  it('renames a variable together with its references, refusing collisions', () => {
+    const store = useDocumentStore.getState();
+    store.setVariables({ author: 'A', title: 'T' });
+    const el = store.addElement('text');
+    store.updateElement(el.id, { text: '{{author}} {{ author | 不明 }} {{title}}' });
+    store.renameVariable('author', 'title');
+    expect(useDocumentStore.getState().variables).toEqual({ author: 'A', title: 'T' });
+    store.renameVariable('author', 'writer');
+    expect(useDocumentStore.getState().variables).toEqual({ writer: 'A', title: 'T' });
+    expect(useDocumentStore.getState().elements[0].text).toBe('{{writer}} {{writer | 不明}} {{title}}');
+  });
 });

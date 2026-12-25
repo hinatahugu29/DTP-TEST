@@ -1,10 +1,10 @@
 {
   "name": "dtp-web-designer",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.4.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --port=3000 --host=0.0.0.0",
+    "dev": "vite --port=3000",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist",
@@ -24,30 +24,28 @@
     "@tauri-apps/plugin-dialog": "^2.7.1",
     "@tauri-apps/plugin-fs": "^2.5.1",
     "@vitejs/plugin-react": "^5.0.4",
-    "dompurify": "^3.4.12",
+    "dompurify": "^3.5.2",
     "html2canvas-pro": "^2.2.3",
     "jspdf": "^4.2.1",
-    "katex": "^0.17.0",
+    "katex": "^0.19.1",
     "localforage": "^1.10.0",
     "lucide-react": "^0.546.0",
-    "mermaid": "^11.16.0",
-    "motion": "^12.23.24",
+    "mermaid": "^11.17.2",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
-    "vite": "^6.2.3",
     "zustand": "^5.1.1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.11.4",
-    "@types/dompurify": "^3.0.5",
-    "@types/katex": "^0.16.8",
     "@types/node": "^22.14.0",
-    "autoprefixer": "^10.4.21",
-    "esbuild": "^0.25.0",
-    "tailwindcss": "^4.1.14",
-    "tsx": "^4.21.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "tailwindcss": "^4.3.5",
     "typescript": "~5.8.2",
-    "vite": "^6.2.3",
+    "vite": "^6.4.6",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "katex": "$katex"
   }
 }

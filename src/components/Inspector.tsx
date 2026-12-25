@@ -121,7 +121,9 @@ export const Inspector: React.FC<InspectorProps> = ({
           onGroup={onGroupElements}
           onUngroup={onUngroupElements}
           onUpdateAll={(updates) =>
-            onUpdateElements(selectedElementIds.map((id) => ({ id, updates })))
+            onUpdateElements(
+              selectedElements.filter((el) => !el.locked).map((el) => ({ id: el.id, updates })),
+            )
           }
           colorSwatches={colorSwatches}
           onAddSwatch={handleAddSwatch}

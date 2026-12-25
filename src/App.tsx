@@ -66,7 +66,7 @@ export default function App() {
   const deletePage = useDocumentStore((s) => s.deletePage);
   const duplicatePage = useDocumentStore((s) => s.duplicatePage);
   const updatePage = useDocumentStore((s) => s.updatePage);
-  const reorderPages = useDocumentStore((s) => s.reorderPages);
+  const movePage = useDocumentStore((s) => s.movePage);
   const loadTemplate = useDocumentStore((s) => s.loadTemplate);
   const loadUserTemplate = useDocumentStore((s) => s.loadUserTemplate);
   const clearProject = useDocumentStore((s) => s.clearProject);
@@ -336,7 +336,7 @@ export default function App() {
             onAddPage={addPage}
             onDeletePage={deletePage}
             onDuplicatePage={duplicatePage}
-            onReorderPages={reorderPages}
+            onMovePage={movePage}
             onToggleLock={toggleLock}
             onToggleVisibility={toggleVisibility}
             onDeleteElements={deleteElements}

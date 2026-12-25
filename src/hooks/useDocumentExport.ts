@@ -1,8 +1,4 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { jsPDF } from 'jspdf';
-// html2canvas-pro: maintained fork that parses modern CSS colors (oklch/lab/
-// color()) which Tailwind v4 emits and the original html2canvas cannot handle.
-import html2canvas from 'html2canvas-pro';
 import { open } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
 import { join } from '@tauri-apps/api/path';
@@ -10,6 +6,11 @@ import { PRESETS } from '../types';
 import { useDocumentStore } from '../store/useDocumentStore';
 import { downloadInBrowser, isTauriRuntime, saveSingleFile, toFileStem } from '../utils/fileOutput';
 import { parseProjectFile } from '../utils/projectFile';
+
+// Loaded on first export to keep startup light.
+// html2canvas-pro: maintained fork that parses modern CSS colors (oklch/lab/
+// color()) which Tailwind v4 emits and the original html2canvas cannot handle.
+const loadHtml2Canvas = async () => (await import('html2canvas-pro')).default;
 
 /**
  * Prepare the hidden print deck (#dtp-print-container) for raster capture:
@@ -50,7 +51,7 @@ export function useDocumentExport() {
       pages,
       elements,
       variables,
-      version: '1.3.0',
+      version: __APP_VERSION__,
     };
 
     try {
@@ -125,6 +126,7 @@ export function useDocumentExport() {
       const pdfW = isLandscape ? mmHeight : mmWidth;
       const pdfH = isLandscape ? mmWidth : mmHeight;
 
+      const [html2canvas, { jsPDF }] = await Promise.all([loadHtml2Canvas(), import('jspdf')]);
       const pdf = new jsPDF({
         orientation: isLandscape ? 'landscape' : 'portrait',
         unit: 'mm',
@@ -198,6 +200,7 @@ export function useDocumentExport() {
         ? await open({ directory: true, title: 'PNG画像の保存先フォルダを選択' })
         : null;
       if (isTauriRuntime() && !dir) return;
+      const html2canvas = await loadHtml2Canvas();
 
       for (let i = 0; i < pageContainers.length; i++) {
         setExportProgress(`ページ ${i + 1} / ${pageContainers.length} を処理中...`);

@@ -122,7 +122,14 @@ export const StyleAndArrangeSection: React.FC<StyleAndArrangeSectionProps> = ({
                 disabled={element.locked}
                 value={element.borderWidth || 0}
                 onChange={(e) =>
-                  onUpdate({ borderWidth: Math.max(0, parseInt(e.target.value) || 0) })
+                  onUpdate({
+                    borderWidth: Math.max(0, parseInt(e.target.value) || 0),
+                    // New elements start with style 'none', which would keep
+                    // the border invisible whatever width is entered.
+                    ...(!element.borderStyle || element.borderStyle === 'none'
+                      ? { borderStyle: 'solid' as const }
+                      : {}),
+                  })
                 }
                 className="w-full bg-slate-800 border border-slate-700/60 rounded px-2 py-1 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-mono"
               />
@@ -130,7 +137,7 @@ export const StyleAndArrangeSection: React.FC<StyleAndArrangeSectionProps> = ({
             <div>
               <label className="text-[9px] text-slate-500 block mb-0.5">種類 (Style)</label>
               <select
-                value={element.borderStyle || 'solid'}
+                value={element.borderStyle === 'none' ? 'solid' : element.borderStyle || 'solid'}
                 disabled={element.locked}
                 onChange={(e) =>
                   onUpdate({ borderStyle: e.target.value as DTPElement['borderStyle'] })
@@ -268,7 +275,8 @@ export const StyleAndArrangeSection: React.FC<StyleAndArrangeSectionProps> = ({
 
         <button
           onClick={onDelete}
-          className="w-full flex items-center justify-center gap-2 bg-rose-600/10 hover:bg-rose-600/25 text-rose-400 border border-rose-900/40 rounded py-2 text-xs font-bold transition cursor-pointer mt-4"
+          disabled={element.locked}
+          className="disabled:opacity-40 disabled:cursor-not-allowed w-full flex items-center justify-center gap-2 bg-rose-600/10 hover:bg-rose-600/25 text-rose-400 border border-rose-900/40 rounded py-2 text-xs font-bold transition cursor-pointer mt-4"
           title="このオブジェクトを削除 (Delete / Backspace)"
         >
           <Trash2 size={13} />

@@ -7,7 +7,7 @@ DTP Web Designer は、ブラウザ（および Tauri 製デスクトップア�
 画像、図形、Mermaid 図といった多様な要素を自由配置し、A4・はがき・名刺などの
 ページプリセット上でレイアウトを組み、高品質な PDF / PNG として書き出せる。
 
-- **productName**: `dtp-web-designer`（Tauri identifier: `com.dtp-web-designer.app`, version `0.1.0`）
+- **productName**: `dtp-web-designer`（Tauri identifier: `com.dtp-web-designer.app`。バージョンは `package.json` に一元化）
 - 対象: 学術 CV・イベントフライヤー・名刺・メニュー表・学会ポスター・ZINE・企画提案書など
 
 ## 2. 技術スタック
@@ -22,7 +22,6 @@ DTP Web Designer は、ブラウザ（および Tauri 製デスクトップア�
 | 図表レンダリング | Mermaid |
 | PDF/PNG 生成 | `jspdf` + `html2canvas-pro`（Tailwind v4 の `oklch()`/`lab()`/`color()` 系 CSS カラーをパースできる保守フォーク） |
 | アイコン | `lucide-react` |
-| アニメーション | `motion`（旧 framer-motion） |
 | フォント | `@fontsource/*`（Inter, Playfair Display, Cormorant Garamond, JetBrains Mono, Space Grotesk） |
 
 パスエイリアス `@/*` はプロジェクトルートを指す（`vite.config.ts` / `tsconfig.json`）。
@@ -96,7 +95,7 @@ dtp-web-designer/
 - 複数要素をまとめて変更するときは `onUpdateElements`（バッチ）を使う
 - ドラッグ移動、8方向リサイズ、回転、レイヤー順序変更（最前面/最背面/1つ上/1つ下）
 - ロック・表示切替（個別要素）。ロック済み要素は**選択はできるが移動できない**
-  （選択不可にするとインスペクタからロック解除できなくなるため）
+  （選択不可にするとインスペクタからロック解除できなくなるため）。削除と一括編集の対象からも外れる
 - スナップグリッド（10px 単位）のオン/オフ
 - 矢印キーでのナッジ移動（Shift 押下で10px単位）
 - **矩形範囲選択**: ページ余白から左ドラッグでラバーバンド選択。交差判定（内包ではない）、
@@ -115,7 +114,7 @@ dtp-web-designer/
 - マウスホイールで数値/レンジ入力を増減（パネルスクロールと衝突しないよう入力欄限定）
 
 ### 6.2 ページ管理（Sidebar）
-- ページの追加・複製・削除（最後の1ページは削除不可）
+- ページの追加・複製・並べ替え・削除（最後の1ページは削除不可）
 - **マスターページ**: `isMaster: true` のページに配置した要素は、通常ページの
   背景として自動合成される（`masterPages.ts` の `getRenderElementsForPage`）。
   合成された要素は `master-bg-` プレフィックス付きIDでロック状態にされ、

@@ -34,3 +34,18 @@ npm run build
 ```bash
 npm run tauri dev
 ```
+
+インストーラー（MSI / EXE）の作成:
+
+```bash
+npm run tauri build
+```
+
+## テスト
+
+```bash
+npm run lint   # 型チェック（strict）
+npm test       # ユニットテスト
+```
+
+バージョン番号は `package.json` が基準です（画面表示・保存ファイル・インストーラーに反映）。

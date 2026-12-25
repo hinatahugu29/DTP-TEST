@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resizeRect, rotationFromPointer, snapResizedEdges } from '../geometry';
+import { Rect, resizeRect, resizeRotatedRect, rotationFromPointer, snapResizedEdges } from '../geometry';
 
 const start = { x: 203, y: 307, width: 253, height: 123 };
 
@@ -36,5 +36,37 @@ describe('resizing', () => {
     const r = { x: 0, y: 0, width: 200, height: 100 };
     expect(resizeRect(r, 'e', 100, 0, { keepRatio: true })).toMatchObject({ width: 300, height: 150 });
     expect(resizeRect(r, 's', 0, 50, { keepRatio: true })).toMatchObject({ width: 300, height: 150 });
+  });
+});
+
+describe('resizeRotatedRect', () => {
+  const rect = { x: 100, y: 100, width: 200, height: 100 };
+  /** Page position of a point given relative to the centre in half-sizes. */
+  const cornerAt = (r: Rect, deg: number, hx: number, hy: number) => {
+    const rad = (deg * Math.PI) / 180;
+    const px = (hx * r.width) / 2;
+    const py = (hy * r.height) / 2;
+    return [
+      r.x + r.width / 2 + px * Math.cos(rad) - py * Math.sin(rad),
+      r.y + r.height / 2 + px * Math.sin(rad) + py * Math.cos(rad),
+    ];
+  };
+
+  it('grows along the rotated axis', () => {
+    const r = resizeRotatedRect(rect, 90, 'e', 0, 40);
+    expect(r.width).toBeCloseTo(240);
+    expect(r.height).toBeCloseTo(100);
+  });
+
+  it('keeps the opposite corner fixed and the dragged one under the pointer', () => {
+    const r = resizeRotatedRect(rect, 30, 'se', 25, 35);
+    const before = cornerAt(rect, 30, -1, -1);
+    const after = cornerAt(r, 30, -1, -1);
+    expect(after[0]).toBeCloseTo(before[0]);
+    expect(after[1]).toBeCloseTo(before[1]);
+    const dragged = cornerAt(r, 30, 1, 1);
+    const origin = cornerAt(rect, 30, 1, 1);
+    expect(dragged[0] - origin[0]).toBeCloseTo(25);
+    expect(dragged[1] - origin[1]).toBeCloseTo(35);
   });
 });

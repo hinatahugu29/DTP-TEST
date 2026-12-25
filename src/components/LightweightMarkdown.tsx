@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import katex from 'katex';
 import DOMPurify from 'dompurify';
 import { splitCells } from '../utils/markdownTable';
+import { ListWriter, parseListItem } from '../utils/markdownLists';
 
 interface LightweightMarkdownProps {
   content: string;
@@ -30,8 +31,7 @@ export const LightweightMarkdown: React.FC<LightweightMarkdownProps> = ({
 
     const lines = content.split('\n');
     let html = '';
-    let inList = false;
-    let inOrderedList = false;
+    const lists = new ListWriter();
     let inBlockquote = false;
     let inTable = false;
     // Table markup (the opening <table><thead>...) is only written once the
@@ -49,14 +49,7 @@ export const LightweightMarkdown: React.FC<LightweightMarkdownProps> = ({
 
     const closeLists = () => {
       let closed = '';
-      if (inList) {
-        closed += '</ul>';
-        inList = false;
-      }
-      if (inOrderedList) {
-        closed += '</ol>';
-        inOrderedList = false;
-      }
+      closed += lists.close();
       if (inBlockquote) {
         closed += '</blockquote>';
         inBlockquote = false;
@@ -261,34 +254,21 @@ export const LightweightMarkdown: React.FC<LightweightMarkdownProps> = ({
         continue;
       }
 
-      // Unordered Lists
-      const ulMatch = line.match(/^[-*+]\s+(.*)$/);
-      if (ulMatch) {
-        if (!inList) {
-          html += closeLists();
-          html += '<ul class="list-disc pl-5 my-1.5 space-y-0.5">';
-          inList = true;
-        }
-        const text = parseInline(ulMatch[1]);
-        html += `<li>${text}</li>`;
-        continue;
-      }
-
-      // Ordered Lists
-      const olMatch = line.match(/^\d+\.\s+(.*)$/);
-      if (olMatch) {
-        if (!inOrderedList) {
-          html += closeLists();
-          html += '<ol class="list-decimal pl-5 my-1.5 space-y-0.5">';
-          inOrderedList = true;
-        }
-        const text = parseInline(olMatch[1]);
-        html += `<li>${text}</li>`;
+      // Lists (nested by indentation)
+      const listItem = parseListItem(line);
+      if (listItem) {
+        if (!lists.isOpen) html += closeLists();
+        html += lists.add(listItem, parseInline(listItem.text));
         continue;
       }
 
       // Empty line
       if (trimmed === '') {
+        // A blank line before an indented item doesn't end the list.
+        if (lists.isOpen) {
+          const next = parseListItem(lines.slice(i + 1).find((l) => l.trim() !== '') ?? '');
+          if (next && next.indent > 0) continue;
+        }
         html += closeLists();
         html += '<div class="h-2"></div>';
         continue;

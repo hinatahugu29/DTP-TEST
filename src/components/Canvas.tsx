@@ -2,7 +2,7 @@ import React, { useCallback, useRef, useEffect, useLayoutEffect, useState } from
 import { DTPElement, Page, PageDimensions, PRESETS, PagePreset } from '../types';
 import { ElementContent } from './ElementContent';
 import { getRenderElementsForPage } from '../utils/masterPages';
-import { resizeRect, rotationFromPointer, snapResizedEdges } from '../utils/geometry';
+import { resizeRect, resizeRotatedRect, rotationFromPointer, snapResizedEdges } from '../utils/geometry';
 import { Move, RotateCcw, Lock } from 'lucide-react';
 
 interface CanvasProps {
@@ -235,7 +235,8 @@ export const Canvas: React.FC<CanvasProps> = ({
     const top = pageEl.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
     // 84px = ruler (20) + page area padding (64): the first page lands at 0.
     viewport.scrollTop += top - 84;
-  }, [activePageId]);
+    // pageIdsKey: follow the active page when pages are reordered or removed.
+  }, [activePageId, pageIdsKey]);
 
   const [dragState, setDragState] = useState<{
     type: 'move' | 'resize' | 'rotate' | null;
@@ -678,6 +679,28 @@ export const Canvas: React.FC<CanvasProps> = ({
       else if (dragState.type === 'resize' && dragState.resizeHandle) {
         const handle = dragState.resizeHandle;
         const ratioLocked = element.aspectRatioLocked || e.shiftKey;
+
+        // A rotated element's edges aren't parallel to the page, so grid and
+        // edge snapping have nothing meaningful to align to.
+        if (dragState.startRotation % 360 !== 0) {
+          onUpdateElement(
+            dragState.elementId,
+            resizeRotatedRect(
+              {
+                x: dragState.startLeft,
+                y: dragState.startTop,
+                width: dragState.startWidth,
+                height: dragState.startHeight,
+              },
+              dragState.startRotation,
+              handle,
+              dx,
+              dy,
+              { keepRatio: ratioLocked },
+            ),
+          );
+          return;
+        }
 
         let { x: newX, y: newY, width: newWidth, height: newHeight } = resizeRect(
           {
