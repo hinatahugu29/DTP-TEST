@@ -50,9 +50,12 @@ export const flowText = (raw: string, frames: FlowFrame[]): FlowResult => {
     });
     rest = text.slice(cut);
     const shown = text.slice(0, cut);
+    const splitsParagraph = shown !== '' && rest !== '' && !shown.endsWith('\n');
     return {
-      text: shown,
-      splitsParagraph: shown !== '' && rest !== '' && !shown.endsWith('\n'),
+      // Spaces at a line's end only stay out of its alignment while more text
+      // follows, which here is in another frame.
+      text: splitsParagraph ? shown.replace(/[ \t]+$/, '') : shown,
+      splitsParagraph,
     };
   });
   return { parts, rest };

@@ -91,6 +91,18 @@ const buildRuns = (parent: HTMLElement, text: string, vertical: boolean): Run[] 
   });
 };
 
+/**
+ * Move a cut past the spaces and line break that end the last line that fits.
+ * Browsers may report them on the line after, where they would show up as an
+ * indent or a blank line at the top of the next frame.
+ */
+export const completeLine = (text: string, cut: number): number => {
+  if (cut === 0 || text[cut - 1] === '\n') return cut;
+  let end = cut;
+  while (text[end] === ' ' || text[end] === '\t') end++;
+  return text[end] === '\n' ? end + 1 : end;
+};
+
 const measureFit = (el: DTPElement, floats: WrapFloat[], text: string): number => {
   const { width, height } = contentSize(el);
   const vertical = isVerticalText(el);
@@ -168,9 +180,7 @@ const measureFit = (el: DTPElement, floats: WrapFloat[], text: string): number =
     }
     const run = runAt(lo);
     if (run.atomic) return run.start;
-    // The line break ending the last line that fits belongs to that line.
-    if (text[lo] === '\n' && lo > 0 && text[lo - 1] !== '\n') return lo + 1;
-    return lo;
+    return completeLine(text, lo);
   } finally {
     host.remove();
   }
