@@ -189,4 +189,26 @@ mod tests {
             .expect_err("expected compile error");
         assert!(err.contains("L2:"), "expected adjusted line L2, got: {err}");
     }
+
+    #[test]
+    fn renders_default_and_all_presets_to_svg() {
+        let samples = [
+            // Default template (after variable substitution)
+            "= Typst 組版ブロック\n\n数式も表もベクター品質で高速描画：\n\n$ sum_(k=1)^n k = (n(n+1)) / 2 $\n\n#table(\n  columns: (1fr, 1fr),\n  stroke: 0.5pt + luma(180),\n  [*項目*], [*値*],\n  [ページ], [1 / 3],\n  [日付], [2026-12-25],\n)",
+            // Preset 1: Theorem box
+            "#rect(fill: rgb(\"#f8fafc\"), stroke: 0.75pt + rgb(\"#cbd5e1\"), radius: 4pt, inset: 8pt)[\n  *定理 (ガウス積分)*\n  $ integral_(-infinity)^infinity e^(-x^2) dif x = sqrt(pi) $\n]",
+            // Preset 2: Styled table
+            "#table(\n  columns: (auto, 1fr, auto),\n  inset: 6pt,\n  stroke: 0.5pt + luma(180),\n  fill: (_, y) => if y == 0 { rgb(\"#e2e8f0\") },\n  [*No*], [*項目*], [*値*],\n  [1], [ドキュメント], [企画書],\n  [2], [日付], [2026年12月25日],\n)",
+            // Preset 3: 2-column layout
+            "#columns(2, gutter: 12pt)[\n  = セクション見出し\n  Typst のネイティブ段組エンジンにより、日本語本文も美しく自動折り返しされます。\n  #colbreak()\n  == 右カラム\n  - 箇条書き項目 A\n  - 箇条書き項目 B\n]",
+            // Preset 4: Callout block
+            "#block(fill: rgb(\"#eff6ff\"), stroke: (left: 3pt + rgb(\"#3b82f6\")), inset: 8pt, width: 100%)[\n  *ポイント*\n\n  変数はそのまま `1` / `3` やカスタム変数と組み合わせて使えます。\n]",
+        ];
+
+        for (i, sample) in samples.iter().enumerate() {
+            let svg = render_typst_to_svg(sample, 340.0, 13.0, "#1e293b")
+                .unwrap_or_else(|e| panic!("preset #{i} failed to compile: {e}"));
+            assert!(svg.contains("<svg"), "preset #{i} did not produce SVG");
+        }
+    }
 }
