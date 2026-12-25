@@ -1,4 +1,4 @@
-import { DocumentVariables, DTPElement, Page, PRESETS } from '../types';
+import { DocumentVariables, DTPElement, Page, PRESETS, TextStyle } from '../types';
 import type { PersistedProjectData } from '../store/useDocumentStore';
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -28,6 +28,15 @@ export const parseProjectFile = (data: unknown): PersistedProjectData | null => 
     for (const [key, value] of Object.entries(data.variables)) variables[key] = String(value ?? '');
   }
 
+  const textStyles = Array.isArray(data.textStyles)
+    ? (data.textStyles.filter(
+        (s) =>
+          isRecord(s) && typeof s.id === 'string' && typeof s.name === 'string' && isRecord(s.props),
+      ) as unknown as TextStyle[])
+    : undefined;
+  const print = isRecord(data.printSettings) ? data.printSettings : {};
+  const bleedMm = Number(print.bleedMm);
+
   const preset = data.preset as keyof typeof PRESETS;
   return {
     projectName:
@@ -49,5 +58,10 @@ export const parseProjectFile = (data: unknown): PersistedProjectData | null => 
       locked: (el as DTPElement).locked === true,
     })),
     variables,
+    textStyles,
+    printSettings: {
+      bleedMm: bleedMm > 0 && bleedMm <= 10 ? bleedMm : 0,
+      cropMarks: print.cropMarks === true,
+    },
   };
 };

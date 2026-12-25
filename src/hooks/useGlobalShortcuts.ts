@@ -19,7 +19,7 @@ const isTypingInField = () => {
  *   image or insert new)
  * - Global keyboard shortcuts (Delete, Duplicate, Undo, Redo, Group, Select All, Fullscreen)
  */
-export function useGlobalShortcuts(onToggleFullscreen: () => void) {
+export function useGlobalShortcuts(onToggleFullscreen: () => void, onPrint: () => void) {
   // 1. Mouse-wheel over number/range inputs
   useEffect(() => {
     const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
@@ -131,6 +131,13 @@ export function useGlobalShortcuts(onToggleFullscreen: () => void) {
   // 3. Global keyboard shortcuts
   useEffect(() => {
     const handleGlobalKeys = (e: KeyboardEvent) => {
+      // Also while typing: the browser's own print would skip the preparation
+      // that lays out every merge record.
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        onPrint();
+        return;
+      }
       if (isTypingInField()) return;
 
       const state = useDocumentStore.getState();
@@ -179,5 +186,5 @@ export function useGlobalShortcuts(onToggleFullscreen: () => void) {
 
     window.addEventListener('keydown', handleGlobalKeys);
     return () => window.removeEventListener('keydown', handleGlobalKeys);
-  }, [onToggleFullscreen]);
+  }, [onToggleFullscreen, onPrint]);
 }

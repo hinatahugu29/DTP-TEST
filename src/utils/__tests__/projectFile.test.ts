@@ -6,9 +6,9 @@ const page = { id: 'p1', name: 'ページ 1', backgroundColor: '#ffffff' };
 const element = { id: 'e1', type: 'text', pageId: 'p1', x: 0, y: 0, width: 10, height: 10, rotation: 0, opacity: 1, locked: false, visible: true };
 
 describe('parseProjectFile', () => {
-  it('accepts a valid project unchanged', () => {
+  it('accepts a valid project, filling in output defaults', () => {
     const parsed = parseProjectFile({ projectName: 'A', preset: 'Square', isLandscape: true, pages: [page], elements: [element], variables: { a: '1' } });
-    expect(parsed).toEqual({ projectName: 'A', preset: 'Square', isLandscape: true, pages: [page], elements: [element], variables: { a: '1' } });
+    expect(parsed).toEqual({ projectName: 'A', preset: 'Square', isLandscape: true, pages: [page], elements: [element], variables: { a: '1' }, textStyles: undefined, printSettings: { bleedMm: 0, cropMarks: false } });
   });
 
   it('rejects files without usable pages', () => {

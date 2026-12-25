@@ -12,6 +12,7 @@ const QUICK_SYSTEM_KEYS = ['page', 'pages', 'pageName', 'projectName', 'date', '
 
 export const VariableInsertBar: React.FC<VariableInsertBarProps> = ({ disabled, onInsert }) => {
   const variables = useDocumentStore((s) => s.variables);
+  const mergeColumns = useDocumentStore((s) => s.mergeData?.columns);
   const [expanded, setExpanded] = useState(false);
 
   const customKeys = Object.keys(variables);
@@ -35,6 +36,18 @@ export const VariableInsertBar: React.FC<VariableInsertBarProps> = ({ disabled, 
         </button>
       </div>
       <div className="flex flex-wrap gap-1">
+        {mergeColumns?.map((key) => (
+          <button
+            key={`merge-${key}`}
+            type="button"
+            disabled={disabled}
+            onClick={() => onInsert(`{{${key}}}`)}
+            className="px-1.5 py-0.5 text-[9px] font-mono bg-emerald-950/60 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/40 rounded cursor-pointer transition disabled:opacity-40"
+            title="差し込みデータの項目"
+          >
+            {`{{${key}}}`}
+          </button>
+        ))}
         {customKeys.map((key) => (
           <button
             key={`custom-${key}`}

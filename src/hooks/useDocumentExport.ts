@@ -1,11 +1,13 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { open } from '@tauri-apps/plugin-dialog';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { invoke } from '@tauri-apps/api/core';
+import { open, save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
 import { join } from '@tauri-apps/api/path';
-import { PRESETS } from '../types';
 import { useDocumentStore } from '../store/useDocumentStore';
 import { downloadInBrowser, isTauriRuntime, saveSingleFile, toFileStem } from '../utils/fileOutput';
 import { parseProjectFile } from '../utils/projectFile';
+import { getSheetLayout } from '../utils/printLayout';
 
 // Loaded on first export to keep startup light.
 // html2canvas-pro: maintained fork that parses modern CSS colors (oklch/lab/
@@ -30,10 +32,66 @@ const preparePrintCapture = (): (() => void) => {
   };
 };
 
-export function useDocumentExport() {
+/**
+ * html2canvas draws vertical text with overlapping characters. Its SVG-based
+ * mode gets it right but can't load the bundled web fonts, so only the vertical
+ * text itself goes through that mode and is swapped for the resulting picture.
+ */
+const rasterizeVerticalText = async (pageEl: HTMLElement, scale: number): Promise<() => void> => {
+  const html2canvas = await loadHtml2Canvas();
+  const restore: (() => void)[] = [];
+  for (const node of pageEl.querySelectorAll<HTMLElement>('[data-vertical-text]')) {
+    // That mode draws nothing for elements far off-screen, where the deck is
+    // parked, so capture a copy placed behind the editor instead.
+    const copy = node.cloneNode(true) as HTMLElement;
+    copy.style.cssText += `;position:fixed;left:0;top:0;z-index:-1;width:${node.offsetWidth}px;height:${node.offsetHeight}px;`;
+    document.body.append(copy);
+    const canvas = await html2canvas(copy, {
+      foreignObjectRendering: true,
+      backgroundColor: null,
+      logging: false,
+      scale,
+    }).finally(() => copy.remove());
+    const image = new Image();
+    image.src = canvas.toDataURL('image/png');
+    image.style.cssText = `width:${node.offsetWidth}px;height:${node.offsetHeight}px;display:block;max-width:none;`;
+    await image.decode();
+    node.before(image);
+    const { display } = node.style;
+    node.style.display = 'none';
+    restore.push(() => {
+      image.remove();
+      node.style.display = display;
+    });
+  }
+  return () => restore.forEach((undo) => undo());
+};
+
+/** Wait until everything in the print deck has actually been drawn. */
+const waitForDeck = async (): Promise<void> => {
+  const deck = document.getElementById('dtp-print-container');
+  const deadline = Date.now() + 60_000;
+  const isBusy = () =>
+    !!deck?.querySelector('[data-pending]') ||
+    [...(deck?.querySelectorAll('img') ?? [])].some((img) => !img.complete);
+  do {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    if (Date.now() > deadline) throw new Error('図や画像の描画が60秒以内に終わりませんでした。');
+  } while (isBusy());
+  await document.fonts.ready;
+};
+
+const currentSheet = () => {
+  const { preset, isLandscape, printSettings } = useDocumentStore.getState();
+  return getSheetLayout(preset, isLandscape, printSettings);
+};
+
+export function useDocumentExport(onBeforeImport: () => void) {
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState('');
   const [isPrinting, setIsPrinting] = useState(false);
+  // While true, the print deck holds every merge record instead of just one.
+  const [isOutputting, setIsOutputting] = useState(false);
 
   useEffect(() => {
     const handleAfterPrint = () => setIsPrinting(false);
@@ -42,8 +100,18 @@ export function useDocumentExport() {
   }, []);
 
   const handleExportJSON = useCallback(async () => {
-    const { projectName, preset, isLandscape, pages, elements, variables } =
-      useDocumentStore.getState();
+    const {
+      projectName,
+      preset,
+      isLandscape,
+      pages,
+      elements,
+      variables,
+      textStyles,
+      printSettings,
+    } = useDocumentStore.getState();
+    // Merge data stays out on purpose: it is often a list of real people, and
+    // project files get shared.
     const data = {
       projectName,
       preset,
@@ -51,6 +119,8 @@ export function useDocumentExport() {
       pages,
       elements,
       variables,
+      textStyles,
+      printSettings,
       version: __APP_VERSION__,
     };
 
@@ -85,6 +155,7 @@ export function useDocumentExport() {
       try {
         const project = parseProjectFile(JSON.parse(event.target?.result as string));
         if (project) {
+          onBeforeImport();
           useDocumentStore.getState().importProjectData(project);
           alert('プロジェクトのインポートに成功しました！');
         } else {
@@ -95,57 +166,100 @@ export function useDocumentExport() {
       }
     };
     reader.readAsText(file);
+  }, [onBeforeImport]);
+
+  /** Shared frame of all outputs: progress overlay, full deck, error report. */
+  const isBusyRef = useRef(false);
+  const runOutput = useCallback(async (label: string, task: () => Promise<void>) => {
+    if (isBusyRef.current) return;
+    isBusyRef.current = true;
+    useDocumentStore.getState().setSelectedElementIds([]);
+    flushSync(() => {
+      setExporting(true);
+      setExportProgress('ページを準備しています...');
+      setIsOutputting(true);
+    });
+    try {
+      await waitForDeck();
+      await task();
+    } catch (e) {
+      console.error(`${label} export failed:`, e);
+      alert(
+        `${label}の書き出し中にエラーが発生しました。\n${String(e instanceof Error ? e.message : e)}`,
+      );
+    } finally {
+      isBusyRef.current = false;
+      setIsOutputting(false);
+      setExporting(false);
+      setExportProgress('');
+    }
   }, []);
 
-  const handlePrintToPDF = useCallback(() => {
-    const { projectName, setSelectedElementIds } = useDocumentStore.getState();
-    setSelectedElementIds([]);
-
+  /** Run `task` with the document name as the window title (PDF metadata). */
+  const withDocumentTitle = async (task: () => Promise<void> | void) => {
     const originalTitle = document.title;
-    document.title = projectName.trim() || 'Untitled';
-
-    setIsPrinting(true);
-    setTimeout(() => {
-      window.print();
-      setIsPrinting(false);
+    document.title = useDocumentStore.getState().projectName.trim() || 'Untitled';
+    try {
+      await task();
+    } finally {
       document.title = originalTitle;
-    }, 200);
-  }, []);
+    }
+  };
 
-  const handleExportPDFDirectly = useCallback(async () => {
-    const { projectName, preset, isLandscape, pages, setSelectedElementIds } =
-      useDocumentStore.getState();
+  const handlePrintToPDF = useCallback(
+    () =>
+      runOutput('印刷', () =>
+        withDocumentTitle(() => {
+          flushSync(() => setIsPrinting(true));
+          window.print();
+          setIsPrinting(false);
+        }),
+      ),
+    [runOutput],
+  );
 
-    setExporting(true);
-    setExportProgress('ページを画像化しています...');
-    setSelectedElementIds([]);
+  /** Desktop only: vector PDF written straight to a file. */
+  const handleExportVectorPDF = useCallback(async () => {
+    const path = await save({
+      defaultPath: `${toFileStem(useDocumentStore.getState().projectName)}.pdf`,
+      filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    });
+    if (!path) return;
+    await runOutput('PDF', () =>
+      withDocumentTitle(async () => {
+        setExportProgress('PDFファイルを保存しています...');
+        const { sheetW, sheetH } = currentSheet();
+        await invoke('print_to_pdf', { path, widthIn: sheetW / 96, heightIn: sheetH / 96 });
+      }),
+    );
+  }, [runOutput]);
 
+  const handleExportPDFDirectly = useCallback(() => runOutput('PDF', async () => {
+    const { projectName } = useDocumentStore.getState();
     const cleanup = preparePrintCapture();
     try {
-      const { mmWidth, mmHeight } = PRESETS[preset];
-      const pdfW = isLandscape ? mmHeight : mmWidth;
-      const pdfH = isLandscape ? mmWidth : mmHeight;
+      const { sheetMmW: pdfW, sheetMmH: pdfH } = currentSheet();
 
       const [html2canvas, { jsPDF }] = await Promise.all([loadHtml2Canvas(), import('jspdf')]);
       const pdf = new jsPDF({
-        orientation: isLandscape ? 'landscape' : 'portrait',
+        orientation: pdfW > pdfH ? 'landscape' : 'portrait',
         unit: 'mm',
         format: [pdfW, pdfH],
       });
 
       const pageContainers = document.querySelectorAll('.dtp-printable-page');
-      const normalPages = pages.filter((p) => !p.isMaster);
 
       for (let i = 0; i < pageContainers.length; i++) {
         setExportProgress(`ページ ${i + 1} / ${pageContainers.length} を処理中...`);
         const el = pageContainers[i] as HTMLElement;
 
+        const restoreText = await rasterizeVerticalText(el, 2.5);
         const canvas = await html2canvas(el, {
           scale: 2.5,
           useCORS: true,
           logging: false,
-          backgroundColor: normalPages[i]?.backgroundColor || '#ffffff',
-        });
+          backgroundColor: '#ffffff',
+        }).finally(restoreText);
 
         const imgData = canvas.toDataURL('image/jpeg', 0.95);
         if (i > 0) pdf.addPage();
@@ -169,31 +283,17 @@ export function useDocumentExport() {
           return new Uint8Array(pdf.output('arraybuffer') as ArrayBuffer);
         },
       );
-    } catch (e) {
-      console.error('Direct PDF export failed:', e);
-      alert(
-        `PDFのエクスポート中にエラーが発生しました。\n${String(
-          e instanceof Error ? e.message : e,
-        )}`,
-      );
     } finally {
       cleanup();
-      setExporting(false);
-      setExportProgress('');
     }
-  }, []);
+  }), [runOutput]);
 
-  const handleExportAsPNG = useCallback(async () => {
-    const { projectName, pages, setSelectedElementIds } = useDocumentStore.getState();
-
-    setExporting(true);
-    setExportProgress('画像をレンダリング中...');
-    setSelectedElementIds([]);
-
+  const handleExportAsPNG = useCallback(() => runOutput('PNG画像', async () => {
+    const { projectName } = useDocumentStore.getState();
+    const { offset, pageW, pageH } = currentSheet();
     const cleanup = preparePrintCapture();
     try {
       const pageContainers = document.querySelectorAll('.dtp-printable-page');
-      const normalPages = pages.filter((p) => !p.isMaster);
 
       // Browsers can't write into a folder; each page is downloaded instead.
       const dir = isTauriRuntime()
@@ -206,12 +306,18 @@ export function useDocumentExport() {
         setExportProgress(`ページ ${i + 1} / ${pageContainers.length} を処理中...`);
         const el = pageContainers[i] as HTMLElement;
 
+        const restoreText = await rasterizeVerticalText(el, 2);
         const canvas = await html2canvas(el, {
           scale: 2,
           useCORS: true,
           logging: false,
-          backgroundColor: normalPages[i]?.backgroundColor || '#ffffff',
-        });
+          backgroundColor: '#ffffff',
+          // Just the finished page, without bleed and crop marks.
+          x: offset,
+          y: offset,
+          width: pageW,
+          height: pageH,
+        }).finally(restoreText);
 
         const blob: Blob = await new Promise((resolve, reject) =>
           canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/png'),
@@ -224,28 +330,20 @@ export function useDocumentExport() {
           downloadInBrowser(filename, bytes, 'image/png');
         }
       }
-      setExportProgress('保存が完了しました。');
-    } catch (e) {
-      console.error('PNG export failed:', e);
-      alert(
-        `PNG画像のエクスポート中にエラーが発生しました。\n${String(
-          e instanceof Error ? e.message : e,
-        )}`,
-      );
     } finally {
       cleanup();
-      setExporting(false);
-      setExportProgress('');
     }
-  }, []);
+  }), [runOutput]);
 
   return {
     exporting,
     exportProgress,
     isPrinting,
+    isOutputting,
     handleExportJSON,
     handleImportJSON,
     handlePrintToPDF,
+    handleExportVectorPDF,
     handleExportPDFDirectly,
     handleExportAsPNG,
   };

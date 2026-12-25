@@ -1,22 +1,34 @@
 import React, { useRef } from 'react';
-import { 
-  Printer, 
-  Download, 
-  FileDown, 
-  FileUp, 
-  Undo2, 
-  Redo2, 
-  ZoomIn, 
-  ZoomOut, 
-  Maximize2, 
-  Trash2, 
-  Layers, 
-  Save, 
-  Grid, 
-  Layout, 
-  Compass
+import {
+  Compass,
+  Download,
+  FileDown,
+  FileImage,
+  FileText,
+  FileUp,
+  FolderOpen,
+  Grid,
+  History,
+  Image as ImageIcon,
+  Layout,
+  Maximize2,
+  Printer,
+  Redo2,
+  Trash2,
+  Undo2,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
+import { DropdownMenu } from './DropdownMenu';
 import { PagePreset, PRESETS } from '../types';
+
+export type SaveStatus = 'saved' | 'saving' | 'error';
+
+const SAVE_STATUS: Record<SaveStatus, { label: string; className: string }> = {
+  saved: { label: '自動保存済み', className: 'text-gray-500' },
+  saving: { label: '保存中…', className: 'text-gray-400' },
+  error: { label: '自動保存に失敗', className: 'text-rose-400 font-semibold' },
+};
 
 interface ToolbarProps {
   projectName: string;
@@ -28,10 +40,13 @@ interface ToolbarProps {
   zoom: number;
   setZoom: (zoom: number) => void;
   zoomToFit: () => void;
-  onSave: () => void;
+  saveStatus: SaveStatus;
+  onShowHistory: () => void;
   onExportJSON: () => void;
   onImportJSON: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onPrint: () => void;
+  /** Only available in the desktop app. */
+  onExportVectorPDF?: () => void;
   onExportPDF: () => void;
   onExportPNG: () => void;
   canUndo: boolean;
@@ -57,10 +72,12 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   zoom,
   setZoom,
   zoomToFit,
-  onSave,
+  saveStatus,
+  onShowHistory,
   onExportJSON,
   onImportJSON,
   onPrint,
+  onExportVectorPDF,
   onExportPDF,
   onExportPNG,
   canUndo,
@@ -80,7 +97,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   return (
     <header 
       id="dtp-toolbar" 
-      className="dtp-no-print bg-[#161616] border-b border-[#2A2A2A] text-gray-200 px-4 py-2.5 flex flex-col md:flex-row items-center justify-between gap-3 select-none"
+      className="dtp-no-print bg-[#161616] border-b border-[#2A2A2A] text-gray-200 px-4 py-2.5 flex flex-col lg:flex-row items-center justify-between gap-3 select-none"
     >
       {/* Brand & Project Name */}
       <div className="flex items-center gap-3 w-full md:w-auto justify-between md:justify-start">
@@ -89,7 +106,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             <Compass size={18} className="animate-pulse" />
           </div>
           <div>
-            <span className="font-display font-light text-sm tracking-widest uppercase text-white">
+            <span className="hidden 2xl:inline whitespace-nowrap font-display font-light text-sm tracking-widest uppercase text-white">
               DTP <span className="font-bold text-[#D4AF37]">WEB DESIGNER</span>
             </span>
             <span className="text-[10px] block text-gray-500 font-mono">v{__APP_VERSION__}</span>
@@ -103,14 +120,21 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           type="text"
           value={projectName}
           onChange={(e) => setProjectName(e.target.value)}
-          className="bg-[#222] border border-[#333] hover:border-[#D4AF37]/50 focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37]/50 rounded px-2.5 py-1 text-xs font-medium text-gray-200 focus:outline-none transition w-44 md:w-56 text-ellipsis"
+          className="bg-[#222] border border-[#333] hover:border-[#D4AF37]/50 focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37]/50 rounded px-2.5 py-1 text-xs font-medium text-gray-200 focus:outline-none transition w-36 xl:w-44 text-ellipsis"
           placeholder="プロジェクト名を入力..."
           title="クリックしてプロジェクト名を変更"
         />
+        <span
+          className={`text-[10px] whitespace-nowrap ${SAVE_STATUS[saveStatus].className}`}
+          title="変更はこのPCに自動で保存されます"
+          aria-live="polite"
+        >
+          {SAVE_STATUS[saveStatus].label}
+        </span>
       </div>
 
       {/* Page Layout Controls */}
-      <div className="flex items-center gap-2 flex-wrap justify-center w-full md:w-auto">
+      <div className="flex items-center gap-2 flex-wrap xl:flex-nowrap justify-center w-full lg:w-auto">
         {/* Preset Select */}
         <div className="flex items-center gap-1 bg-[#222] hover:border-[#D4AF37]/50 rounded px-1.5 py-1 border border-[#333] transition">
           <Layout size={13} className="text-gray-400" />
@@ -134,7 +158,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           title="縦・横レイアウトの切り替え"
         >
           <span className="text-[10px] font-bold text-[#D4AF37]">
-            {isLandscape ? '横向き (Landscape)' : '縦向き (Portrait)'}
+            {isLandscape ? '横向き' : '縦向き'}
           </span>
         </button>
 
@@ -179,7 +203,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           title="位置とサイズを10pxグリッドにスナップします"
         >
           <Grid size={13} className={snapToGrid ? 'text-[#D4AF37]' : 'text-gray-400'} />
-          <span>スナップ: {snapToGrid ? 'オン' : 'off'}</span>
+          <span className="whitespace-nowrap">スナップ: {snapToGrid ? 'オン' : 'オフ'}</span>
         </button>
       </div>
 
@@ -217,78 +241,86 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           className="flex items-center gap-1 bg-[#222] hover:bg-[#2A2A2A] text-gray-200 border border-[#333] hover:border-[#D4AF37]/50 rounded px-2.5 py-1 text-xs font-semibold cursor-pointer transition"
           title="ドキュメントに新しいページを追加"
         >
-          + ページ追加 ({pagesCount})
+          <span className="whitespace-nowrap">+ ページ ({pagesCount})</span>
         </button>
 
-        {/* Save / Export / Import */}
         <div className="flex items-center gap-1.5">
-          {/* Quick Save */}
-          <button
-            onClick={onSave}
-            className="flex items-center gap-1.5 bg-[#222] hover:bg-[#2A2A2A] border border-[#333] text-gray-200 rounded px-2.5 py-1 text-xs font-semibold cursor-pointer transition"
-            title="ブラウザのローカルストレージに保存"
-          >
-            <Save size={13} className="text-gray-400" />
-            <span className="hidden lg:inline">保存</span>
-          </button>
+          <DropdownMenu
+            label="ファイル"
+            icon={<FolderOpen size={13} className="text-gray-400" />}
+            items={[
+              {
+                label: '開く',
+                hint: '.dtp / .json ファイルを読み込みます',
+                icon: <FileUp size={14} />,
+                onSelect: () => fileInputRef.current?.click(),
+              },
+              {
+                label: 'ファイルに保存',
+                hint: '別のPCへの移動やバックアップ用の .dtp ファイル',
+                icon: <FileDown size={14} />,
+                onSelect: onExportJSON,
+              },
+              {
+                label: '版の履歴',
+                hint: '上書き前や以前の状態に戻します',
+                icon: <History size={14} />,
+                onSelect: onShowHistory,
+              },
+              {
+                label: 'すべて消去',
+                icon: <Trash2 size={14} />,
+                onSelect: onClear,
+                danger: true,
+                separated: true,
+              },
+            ]}
+          />
+          <input
+            type="file"
+            ref={fileInputRef}
+            onChange={onImportJSON}
+            accept=".json,.dtp"
+            className="hidden"
+          />
 
-          {/* Export JSON / Import JSON */}
-          <div className="flex items-center bg-[#222] rounded border border-[#333] p-0.5">
-            <button
-              onClick={onExportJSON}
-              className="p-1.5 text-gray-300 hover:bg-[#2A2A2A] hover:text-[#D4AF37] rounded transition"
-              title="プロジェクトをファイルにエクスポート (.json / .dtp)"
-            >
-              <FileDown size={13} />
-            </button>
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              className="p-1.5 text-gray-300 hover:bg-[#2A2A2A] hover:text-[#D4AF37] rounded transition"
-              title="ファイルからプロジェクトをインポート (.json / .dtp)"
-            >
-              <FileUp size={13} />
-            </button>
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={onImportJSON}
-              accept=".json,.dtp"
-              className="hidden"
-            />
-          </div>
-
-          {/* Export / Print Dropdowns */}
-          <div className="flex items-center gap-1">
-            {/* Native High-Quality Printing */}
-            <button
-              onClick={onPrint}
-              className="flex items-center gap-1.5 bg-[#222] hover:bg-[#2A2A2A] border border-[#333] text-gray-200 hover:text-white rounded px-3 py-1 text-xs cursor-pointer transition"
-              title="ブラウザ印刷ダイアログを開きます。PDF保存を選択すると、超高画質・ベクター形式で出力できます！"
-            >
-              <Printer size={13} />
-              <span>PDF印刷</span>
-            </button>
-
-            {/* Canvas-to-PDF download */}
-            <button
-              onClick={onExportPDF}
-              className="flex items-center gap-1 bg-[#D4AF37] hover:bg-amber-400 text-black font-bold rounded px-3 py-1 text-xs shadow-lg cursor-pointer transition"
-              title="クライアントサイドで画像を生成し、即時PDFファイルとしてダウンロードします"
-            >
-              <Download size={13} />
-              <span className="hidden xl:inline">即時PDF</span>
-            </button>
-
-            {/* PNG export */}
-            <button
-              onClick={onExportPNG}
-              className="flex items-center p-1.5 bg-[#222] hover:bg-[#2A2A2A] text-gray-300 border border-[#333] rounded transition cursor-pointer"
-              title="全ページを画像(PNG)としてダウンロード"
-            >
-              <Download size={13} />
-              <span className="text-[10px] font-bold ml-1 hidden lg:inline">PNG</span>
-            </button>
-          </div>
+          <DropdownMenu
+            primary
+            label="書き出し"
+            icon={<Download size={13} />}
+            items={[
+              ...(onExportVectorPDF
+                ? [
+                    {
+                      label: 'PDF',
+                      hint: '文字を選択・検索できる高品質なPDF（おすすめ）',
+                      icon: <FileText size={14} />,
+                      onSelect: onExportVectorPDF,
+                    },
+                  ]
+                : []),
+              {
+                label: '印刷',
+                hint: onExportVectorPDF
+                  ? 'プリンターで印刷します'
+                  : 'プリンターで印刷、または文字を選択できるPDFとして保存します',
+                icon: <Printer size={14} />,
+                onSelect: onPrint,
+              },
+              {
+                label: 'PDF（画像）',
+                hint: '各ページを画像にしたPDF。文字は選択できません',
+                icon: <FileImage size={14} />,
+                onSelect: onExportPDF,
+              },
+              {
+                label: 'PNG画像',
+                hint: 'ページごとに1枚ずつ保存します',
+                icon: <ImageIcon size={14} />,
+                onSelect: onExportPNG,
+              },
+            ]}
+          />
 
           <div className="h-4 w-[1px] bg-[#2A2A2A]"></div>
 
@@ -303,15 +335,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             title={isFullscreen ? '全画面表示を解除 (F11)' : '全画面表示にする (F11)'}
           >
             <Maximize2 size={13} />
-          </button>
-
-          {/* Clear button */}
-          <button
-            onClick={onClear}
-            className="p-1.5 text-rose-400 hover:text-rose-300 hover:bg-rose-950/40 rounded transition cursor-pointer"
-            title="プロジェクトの全データを消去してリセット"
-          >
-            <Trash2 size={14} />
           </button>
         </div>
       </div>

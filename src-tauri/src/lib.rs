@@ -1,3 +1,4 @@
+mod pdf_export;
 mod typst_renderer;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -5,7 +6,10 @@ pub fn run() {
   tauri::Builder::default()
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_fs::init())
-    .invoke_handler(tauri::generate_handler![typst_renderer::render_typst_svg])
+    .invoke_handler(tauri::generate_handler![
+      pdf_export::print_to_pdf,
+      typst_renderer::render_typst_svg
+    ])
     .setup(|app| {
       if cfg!(debug_assertions) {
         app.handle().plugin(

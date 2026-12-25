@@ -1,12 +1,15 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Toolbar } from './components/Toolbar';
+import { SaveStatus, Toolbar } from './components/Toolbar';
 import { Sidebar } from './components/Sidebar';
 import { Canvas } from './components/Canvas';
 import { Inspector } from './components/Inspector';
 import { ResizeHandle } from './components/ResizeHandle';
 import { TEMPLATES } from './utils/templates';
-import { ElementContent } from './components/ElementContent';
-import { getRenderElementsForPage } from './utils/masterPages';
+import { PrintDeck } from './components/PrintDeck';
+import { RestorePointsDialog } from './components/RestorePointsDialog';
+import { isTauriRuntime } from './utils/fileOutput';
+import { getSheetLayout } from './utils/printLayout';
+import { loadRestorePoint, saveRestorePoint } from './utils/restorePoints';
 import {
   UserTemplate,
   loadProject,
@@ -20,6 +23,20 @@ import { useDocumentExport } from './hooks/useDocumentExport';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { getPageDimensions } from './utils/geometry';
 
+const RESTORE_POINT_INTERVAL_MS = 10 * 60 * 1000;
+
+/** Keep the current document in the version history. */
+const keepRestorePoint = async (reason: string): Promise<void> => {
+  try {
+    await saveRestorePoint(useDocumentStore.getState().getPersistableData(), reason);
+  } catch (err) {
+    // Never stand in the way of what the user is actually doing.
+    console.error('Failed to save a restore point:', err);
+  }
+};
+
+const keepBeforeImport = () => void keepRestorePoint('ファイル読み込み前');
+
 export default function App() {
   // Document state from Zustand store
   const projectName = useDocumentStore((s) => s.projectName);
@@ -28,6 +45,9 @@ export default function App() {
   const pages = useDocumentStore((s) => s.pages);
   const elements = useDocumentStore((s) => s.elements);
   const variables = useDocumentStore((s) => s.variables);
+  const textStyles = useDocumentStore((s) => s.textStyles);
+  const printSettings = useDocumentStore((s) => s.printSettings);
+  const mergeData = useDocumentStore((s) => s.mergeData);
   const selectedElementIds = useDocumentStore((s) => s.selectedElementIds);
   const activePageId = useDocumentStore((s) => s.activePageId);
   const zoom = useDocumentStore((s) => s.zoom);
@@ -118,6 +138,8 @@ export default function App() {
 
   // Initial IndexedDB hydration (with one-time legacy localStorage migration)
   const saveErrorWarnedRef = useRef(false);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
+  const [historyOpen, setHistoryOpen] = useState(false);
   useEffect(() => {
     (async () => {
       let saved: PersistedProjectData | null = null;
@@ -131,6 +153,7 @@ export default function App() {
       }
       if (saved && saved.pages) {
         useDocumentStore.getState().hydrateProject(saved);
+        void keepRestorePoint('起動時');
       } else {
         const cvTemplate = TEMPLATES.find((t) => t.name.includes('CV'));
         if (cvTemplate) {
@@ -151,20 +174,28 @@ export default function App() {
   // Debounced autosave to IndexedDB whenever persistable document state changes
   useEffect(() => {
     if (!hydrated) return;
+    setSaveStatus('saving');
+    let superseded = false;
     const timer = setTimeout(() => {
       const data = useDocumentStore.getState().getPersistableData();
-      saveProject(data).catch((err) => {
+      saveProject(data).then(() => {
+        if (!superseded) setSaveStatus('saved');
+      }).catch((err) => {
+        setSaveStatus('error');
         if (!saveErrorWarnedRef.current) {
           saveErrorWarnedRef.current = true;
           console.error('Failed to save project to IndexedDB:', err);
           alert(
             '自動保存に失敗しました（プライベートブラウジングモード等が原因の可能性があります）。\n' +
-              '「JSONエクスポート (.dtp)」でファイルとして保存することをおすすめします。',
+              '「ファイル」→「ファイルに保存」で .dtp ファイルに保存することをおすすめします。',
           );
         }
       });
     }, 250);
-    return () => clearTimeout(timer);
+    return () => {
+      superseded = true;
+      clearTimeout(timer);
+    };
   }, [
     hydrated,
     projectName,
@@ -173,28 +204,40 @@ export default function App() {
     pages,
     elements,
     variables,
+    textStyles,
+    printSettings,
+    mergeData,
     showMarginGuides,
     marginSize,
     showGridBackground,
     colorSwatches,
   ]);
 
+  useEffect(() => {
+    if (!hydrated) return;
+    const timer = setInterval(() => void keepRestorePoint('自動'), RESTORE_POINT_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [hydrated]);
+
   // Export & print handlers
   const {
     exporting,
     exportProgress,
     isPrinting,
+    isOutputting,
     handleExportJSON,
     handleImportJSON,
     handlePrintToPDF,
+    handleExportVectorPDF,
     handleExportPDFDirectly,
     handleExportAsPNG,
-  } = useDocumentExport();
+  } = useDocumentExport(keepBeforeImport);
 
   // Global keyboard, wheel, and clipboard paste listeners
-  useGlobalShortcuts(handleToggleFullscreen);
+  useGlobalShortcuts(handleToggleFullscreen, handlePrintToPDF);
 
-  const { width: pageW, height: pageH } = getPageDimensions(preset, isLandscape);
+  const { width: pageW } = getPageDimensions(preset, isLandscape);
+  const sheet = getSheetLayout(preset, isLandscape, printSettings);
 
   const handleZoomToFit = useCallback(() => {
     // Measure the scroll viewport, not the page area inside it: the latter grows
@@ -217,6 +260,7 @@ export default function App() {
       pages: JSON.parse(JSON.stringify(s.pages)),
       elements: JSON.parse(JSON.stringify(s.elements)),
       variables: { ...s.variables },
+      textStyles: s.textStyles,
     };
     setUserTemplates((prev) => {
       const updated = [...prev, newTemplate];
@@ -228,7 +272,9 @@ export default function App() {
   const handleLoadUserTemplateById = useCallback(
     (id: string) => {
       const template = userTemplates.find((t) => t.id === id);
-      if (template) loadUserTemplate(template);
+      if (!template) return;
+      void keepRestorePoint('テンプレート適用前');
+      loadUserTemplate(template);
     },
     [userTemplates, loadUserTemplate],
   );
@@ -241,18 +287,28 @@ export default function App() {
     });
   }, []);
 
-  const handleSave = useCallback(async () => {
-    try {
-      await saveProject(useDocumentStore.getState().getPersistableData());
-      alert('ドキュメントの変更内容が正常に保存されました！');
-    } catch (err) {
-      console.error('Manual save failed:', err);
-      alert('保存に失敗しました。「エクスポート (.dtp)」でファイルとして保存してください。');
+  const handleLoadTemplate = useCallback(
+    (name: string) => {
+      void keepRestorePoint('テンプレート適用前');
+      loadTemplate(name);
+    },
+    [loadTemplate],
+  );
+
+  const handleRestore = useCallback(async (id: string) => {
+    const point = await loadRestorePoint(id).catch(() => null);
+    if (!point) {
+      alert('この版を読み込めませんでした。');
+      return;
     }
+    await keepRestorePoint('復元前');
+    useDocumentStore.getState().importProjectData(point);
+    setHistoryOpen(false);
   }, []);
 
   const handleClearProject = useCallback(() => {
-    if (confirm('プロジェクト全体を消去しますか？')) {
+    if (confirm('プロジェクト全体を消去しますか？（「版の履歴」から戻せます）')) {
+      void keepRestorePoint('消去前');
       clearProject();
     }
   }, [clearProject]);
@@ -268,7 +324,7 @@ export default function App() {
     >
       {/* Dynamic Export overlay loader */}
       {exporting && (
-        <div className="fixed inset-0 bg-slate-950/85 z-[9999] flex flex-col items-center justify-center gap-4 select-none">
+        <div className="dtp-no-print fixed inset-0 bg-slate-950/85 z-[9999] flex flex-col items-center justify-center gap-4 select-none">
           <div className="w-16 h-16 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
           <div className="text-center">
             <h3 className="font-display font-bold text-lg tracking-wide text-white">
@@ -300,10 +356,12 @@ export default function App() {
           zoom={zoom}
           setZoom={setZoom}
           zoomToFit={handleZoomToFit}
-          onSave={handleSave}
+          saveStatus={saveStatus}
+          onShowHistory={() => setHistoryOpen(true)}
           onExportJSON={handleExportJSON}
           onImportJSON={handleImportJSON}
           onPrint={handlePrintToPDF}
+          onExportVectorPDF={isTauriRuntime() ? handleExportVectorPDF : undefined}
           onExportPDF={handleExportPDFDirectly}
           onExportPNG={handleExportAsPNG}
           canUndo={canUndo}
@@ -328,7 +386,7 @@ export default function App() {
             selectedElementIds={selectedElementIds}
             setSelectedElementIds={setSelectedElementIds}
             onAddElement={addElement}
-            onLoadTemplate={loadTemplate}
+            onLoadTemplate={handleLoadTemplate}
             userTemplates={userTemplates}
             onSaveAsUserTemplate={handleSaveAsUserTemplate}
             onLoadUserTemplate={handleLoadUserTemplateById}
@@ -364,6 +422,7 @@ export default function App() {
             showMarginGuides={showMarginGuides}
             marginSize={marginSize}
             showGridBackground={showGridBackground}
+            bleedMm={printSettings.bleedMm}
           />
 
           <ResizeHandle side="right" width={inspectorWidth} setWidth={setInspectorWidth} />
@@ -395,54 +454,22 @@ export default function App() {
         </div>
       </div>
 
-      {/* Print-ready page deck for native vector PDF printing and raster capture */}
-      {/* The paper must match the document exactly: with the browser's default
-          paper and margins every page spills over onto an extra blank sheet. */}
-      <style>{`@page { size: ${pageW}px ${pageH}px; margin: 0; }`}</style>
-      <div id="dtp-print-container" className={isPrinting ? 'block' : 'hidden'}>
-        {pages
-          .filter((p) => !p.isMaster)
-          .map((page, idx, normalPages) => (
-            <div
-              key={`print-${page.id}`}
-              className="dtp-printable-page"
-              style={{
-                width: `${pageW}px`,
-                height: `${pageH}px`,
-                backgroundColor: page.backgroundColor,
-                pageBreakAfter: idx < normalPages.length - 1 ? 'always' : 'avoid',
-                breakAfter: idx < normalPages.length - 1 ? 'page' : 'avoid',
-                position: 'relative',
-                overflow: 'hidden',
-              }}
-            >
-              {getRenderElementsForPage(page, pages, elements).map((el) => (
-                <div
-                  key={`print-el-${el.id}`}
-                  style={{
-                    position: 'absolute',
-                    left: `${el.x}px`,
-                    top: `${el.y}px`,
-                    width: `${el.width}px`,
-                    height: `${el.height}px`,
-                    transform: `rotate(${el.rotation}deg)`,
-                    opacity: el.opacity,
-                    boxSizing: 'border-box',
-                  }}
-                >
-                  <ElementContent
-                    element={el}
-                    pageIndex={idx + 1}
-                    totalPages={normalPages.length}
-                    pageName={page.name}
-                    allElements={elements}
-                    isPrint
-                  />
-                </div>
-              ))}
-            </div>
-          ))}
-      </div>
+      <PrintDeck
+        pages={pages}
+        elements={elements}
+        sheet={sheet}
+        cropMarks={printSettings.cropMarks}
+        records={isOutputting && mergeData ? mergeData.records : [undefined]}
+        visible={isPrinting}
+      />
+
+      {historyOpen && (
+        <RestorePointsDialog
+          onRestore={handleRestore}
+          onSaveNow={() => keepRestorePoint('手動')}
+          onClose={() => setHistoryOpen(false)}
+        />
+      )}
     </div>
   );
 }

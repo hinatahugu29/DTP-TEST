@@ -65,6 +65,39 @@ export interface DTPElement {
   aspectRatioLocked?: boolean;
   columnCount?: number;
   textWrapEnabled?: boolean;
+  /** Clear space kept around wrapped images/shapes, in px. */
+  wrapGap?: number;
+  /** Text elements only; 'vertical' sets lines from right to left. */
+  writingMode?: 'horizontal' | 'vertical';
+  /** The text style this element follows. */
+  styleId?: string;
+}
+
+export type TextStyleProps = Partial<
+  Pick<
+    DTPElement,
+    | 'fontFamily'
+    | 'fontSize'
+    | 'fontWeight'
+    | 'fontStyle'
+    | 'textAlign'
+    | 'color'
+    | 'lineHeight'
+    | 'letterSpacing'
+  >
+>;
+
+/** Named character formatting shared by any number of elements. */
+export interface TextStyle {
+  id: string;
+  name: string;
+  /** Attributes left out here are not controlled by the style. */
+  props: TextStyleProps;
+}
+
+export interface PrintSettings {
+  bleedMm: number;
+  cropMarks: boolean;
 }
 
 export interface Page {
@@ -93,6 +126,13 @@ export const PRESETS: Record<PagePreset, PageDimensions> = {
 };
 
 export type DocumentVariables = Record<string, string>;
+
+/** Rows of a CSV file; each one produces its own copy of the document. */
+export interface MergeData {
+  fileName: string;
+  columns: string[];
+  records: DocumentVariables[];
+}
 
 export interface Project {
   id: string;

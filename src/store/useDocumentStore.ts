@@ -1,10 +1,28 @@
 import { create } from 'zustand';
-import { DocumentVariables, DTPElement, ElementType, Page, PagePreset, ShapeType } from '../types';
+import {
+  DocumentVariables,
+  DTPElement,
+  ElementType,
+  MergeData,
+  Page,
+  PagePreset,
+  PrintSettings,
+  ShapeType,
+  TextStyle,
+} from '../types';
 import { createDefaultElement } from '../registry/elementRegistry';
 import { getPageDimensions } from '../utils/geometry';
 import { TEMPLATES } from '../utils/templates';
 import { UserTemplate } from '../utils/projectStorage';
 import { renameVariableTokens } from '../utils/variables';
+import { DEFAULT_PRINT_SETTINGS } from '../utils/printLayout';
+import {
+  applyStyle,
+  captureStyleProps,
+  DEFAULT_TEXT_STYLES,
+  followStyleChange,
+  supportsTextStyle,
+} from '../utils/textStyles';
 
 export interface HistorySnapshot {
   preset: PagePreset;
@@ -12,6 +30,7 @@ export interface HistorySnapshot {
   pages: Page[];
   elements: DTPElement[];
   variables: DocumentVariables;
+  textStyles: TextStyle[];
 }
 
 export interface PersistedProjectData {
@@ -21,6 +40,10 @@ export interface PersistedProjectData {
   pages: Page[];
   elements: DTPElement[];
   variables?: DocumentVariables;
+  textStyles?: TextStyle[];
+  printSettings?: PrintSettings;
+  /** Kept in this machine's autosave only, never in exported files. */
+  mergeData?: MergeData | null;
   showMarginGuides?: boolean;
   marginSize?: number;
   showGridBackground?: boolean;
@@ -46,18 +69,13 @@ const MAX_HISTORY = 50;
 // State is only ever updated immutably, so a snapshot can share references with
 // the live document. Deep-copying here would duplicate every embedded base64
 // image on each history entry.
-const takeSnapshot = (state: {
-  preset: PagePreset;
-  isLandscape: boolean;
-  pages: Page[];
-  elements: DTPElement[];
-  variables: DocumentVariables;
-}): HistorySnapshot => ({
+const takeSnapshot = (state: HistorySnapshot): HistorySnapshot => ({
   preset: state.preset,
   isLandscape: state.isLandscape,
   pages: state.pages,
   elements: state.elements,
   variables: state.variables,
+  textStyles: state.textStyles,
 });
 
 /** Page to activate when a document is (re)loaded: master pages come last. */
@@ -100,6 +118,11 @@ export interface DocumentState {
   elements: DTPElement[];
   variables: DocumentVariables;
   showVariablePreview: boolean;
+  textStyles: TextStyle[];
+  printSettings: PrintSettings;
+  mergeData: MergeData | null;
+  /** Record shown in the editor while merge data is loaded. */
+  mergePreviewIndex: number;
 
   // Editor / Selection
   selectedElementIds: string[];
@@ -142,6 +165,18 @@ export interface DocumentState {
   deleteVariable: (key: string) => void;
   setVariables: (variables: DocumentVariables) => void;
   setShowVariablePreview: (show: boolean) => void;
+
+  // Actions — Text styles
+  applyTextStyle: (styleId: string | null, elementIds: string[]) => void;
+  createTextStyle: (name: string, elementId: string) => void;
+  redefineTextStyle: (styleId: string, elementId: string) => void;
+  renameTextStyle: (styleId: string, name: string) => void;
+  deleteTextStyle: (styleId: string) => void;
+
+  // Actions — Output
+  setPrintSettings: (settings: Partial<PrintSettings>) => void;
+  setMergeData: (data: MergeData | null) => void;
+  setMergePreviewIndex: (index: number) => void;
 
   // Actions — Elements
   addElement: (type: ElementType, options?: { shapeType?: ShapeType }) => DTPElement;
@@ -213,6 +248,10 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
   elements: [],
   variables: {},
   showVariablePreview: true,
+  textStyles: DEFAULT_TEXT_STYLES,
+  printSettings: DEFAULT_PRINT_SETTINGS,
+  mergeData: null,
+  mergePreviewIndex: 0,
 
   selectedElementIds: [],
   activePageId: 'page-1',
@@ -237,6 +276,10 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       pages: data.pages?.length ? data.pages : [{ id: 'page-1', name: 'ページ 1', backgroundColor: '#ffffff' }],
       elements: data.elements || [],
       variables: data.variables ? { ...data.variables } : {},
+      textStyles: data.textStyles ?? DEFAULT_TEXT_STYLES,
+      printSettings: { ...DEFAULT_PRINT_SETTINGS, ...data.printSettings },
+      mergeData: data.mergeData ?? null,
+      mergePreviewIndex: 0,
       activePageId: firstPageId(data.pages ?? []),
       selectedElementIds: [],
       showMarginGuides: data.showMarginGuides ?? true,
@@ -327,6 +370,85 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     })),
 
   setShowVariablePreview: (showVariablePreview) => set({ showVariablePreview }),
+
+  applyTextStyle: (styleId, elementIds) =>
+    set((state) => {
+      const style = state.textStyles.find((s) => s.id === styleId);
+      if (styleId !== null && !style) return state;
+      const isTarget = (el: DTPElement) =>
+        elementIds.includes(el.id) && !el.locked && supportsTextStyle(el);
+      if (!state.elements.some(isTarget)) return state;
+      return {
+        ...pushHistory(state),
+        elements: state.elements.map((el) => {
+          if (!isTarget(el)) return el;
+          return style ? applyStyle(el, style) : { ...el, styleId: undefined };
+        }),
+      };
+    }),
+
+  createTextStyle: (name, elementId) =>
+    set((state) => {
+      const source = state.elements.find((el) => el.id === elementId);
+      const trimmed = name.trim();
+      if (!source || !trimmed) return state;
+      const id = `style-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+      return {
+        ...pushHistory(state),
+        textStyles: [...state.textStyles, { id, name: trimmed, props: captureStyleProps(source) }],
+        elements: state.elements.map((el) => (el.id === elementId ? { ...el, styleId: id } : el)),
+      };
+    }),
+
+  // Locked elements follow their style too: the lock guards an element against
+  // being edited directly, and one left behind would no longer match the rest.
+  redefineTextStyle: (styleId, elementId) =>
+    set((state) => {
+      const style = state.textStyles.find((s) => s.id === styleId);
+      const source = state.elements.find((el) => el.id === elementId);
+      if (!style || !source) return state;
+      const props = captureStyleProps(source);
+      return {
+        ...pushHistory(state),
+        textStyles: state.textStyles.map((s) => (s.id === styleId ? { ...s, props } : s)),
+        elements: state.elements.map((el) =>
+          el.styleId === styleId && el.id !== elementId
+            ? followStyleChange(el, style.props, props)
+            : el,
+        ),
+      };
+    }),
+
+  renameTextStyle: (styleId, name) =>
+    set((state) => {
+      const trimmed = name.trim();
+      if (!trimmed || !state.textStyles.some((s) => s.id === styleId && s.name !== trimmed)) {
+        return state;
+      }
+      return {
+        ...pushHistory(state),
+        textStyles: state.textStyles.map((s) => (s.id === styleId ? { ...s, name: trimmed } : s)),
+      };
+    }),
+
+  deleteTextStyle: (styleId) =>
+    set((state) => ({
+      ...pushHistory(state),
+      textStyles: state.textStyles.filter((s) => s.id !== styleId),
+      elements: state.elements.map((el) =>
+        el.styleId === styleId ? { ...el, styleId: undefined } : el,
+      ),
+    })),
+
+  setPrintSettings: (settings) =>
+    set((state) => ({ printSettings: { ...state.printSettings, ...settings } })),
+
+  setMergeData: (mergeData) => set({ mergeData, mergePreviewIndex: 0 }),
+
+  setMergePreviewIndex: (index) =>
+    set((state) => ({
+      mergePreviewIndex: Math.max(0, Math.min((state.mergeData?.records.length ?? 1) - 1, index)),
+    })),
 
   addElement: (type, options) => {
     const state = get();
@@ -671,6 +793,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       pages: JSON.parse(JSON.stringify(template.pages)),
       elements: JSON.parse(JSON.stringify(template.elements)),
       variables: template.variables ? { ...template.variables } : {},
+      textStyles: template.textStyles ?? DEFAULT_TEXT_STYLES,
       activePageId: firstPageId(template.pages),
       selectedElementIds: [],
     })),
@@ -684,6 +807,10 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       pages: data.pages,
       elements: data.elements,
       variables: data.variables ? { ...data.variables } : {},
+      textStyles: data.textStyles ?? DEFAULT_TEXT_STYLES,
+      printSettings: { ...DEFAULT_PRINT_SETTINGS, ...data.printSettings },
+      mergeData: null,
+      mergePreviewIndex: 0,
       activePageId: firstPageId(data.pages),
       selectedElementIds: [],
     })),
@@ -697,6 +824,10 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       pages: [{ id: 'page-1', name: 'ページ 1', backgroundColor: '#ffffff' }],
       elements: [],
       variables: {},
+      textStyles: DEFAULT_TEXT_STYLES,
+      printSettings: DEFAULT_PRINT_SETTINGS,
+      mergeData: null,
+      mergePreviewIndex: 0,
       activePageId: 'page-1',
       selectedElementIds: [],
     })),
@@ -721,6 +852,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         pages: previous.pages,
         elements: previous.elements,
         variables: previous.variables ?? {},
+        textStyles: previous.textStyles,
         activePageId: nextActivePageId,
         selectedElementIds: [],
       };
@@ -746,6 +878,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         pages: next.pages,
         elements: next.elements,
         variables: next.variables ?? {},
+        textStyles: next.textStyles,
         activePageId: nextActivePageId,
         selectedElementIds: [],
       };
@@ -760,6 +893,9 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       pages: s.pages,
       elements: s.elements,
       variables: s.variables,
+      textStyles: s.textStyles,
+      printSettings: s.printSettings,
+      mergeData: s.mergeData,
       showMarginGuides: s.showMarginGuides,
       marginSize: s.marginSize,
       showGridBackground: s.showGridBackground,

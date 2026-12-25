@@ -3,6 +3,8 @@ import { Lock, Sparkles, Trash2 } from 'lucide-react';
 import { DTPElement } from '../../types';
 import { PageAlignMode, SelectionAlignMode } from '../../utils/geometry';
 import { ColorSwatches } from './ColorSwatches';
+import { TextStyleBar } from './TextStyleBar';
+import { supportsTextStyle } from '../../utils/textStyles';
 
 interface MultiSelectInspectorProps {
   selectedElements: DTPElement[];
@@ -234,6 +236,12 @@ export const MultiSelectInspector: React.FC<MultiSelectInspectorProps> = ({
           <option value="xl">非常に強い影 (Extra Large)</option>
         </select>
       </div>
+
+      {selectedElements.some(supportsTextStyle) && (
+        <div className="border-t border-slate-800/80 pt-4">
+          <TextStyleBar elements={selectedElements.filter(supportsTextStyle)} />
+        </div>
+      )}
 
       {/* Quick Lock toggle */}
       <div className="flex gap-2 border-t border-slate-800/80 pt-4">
