@@ -970,12 +970,15 @@ export const Canvas: React.FC<CanvasProps> = ({
           }}
         >
           {isCm && (
-            <span style={{ 
-              transform: axis === 'y' ? 'rotate(-90deg)' : 'none', 
-              display: 'block',
-              marginLeft: axis === 'y' ? '-4px' : '0',
-              marginTop: axis === 'y' ? '-10px' : '0',
-            }}>
+            <span
+              className="block"
+              // Reads upwards, ending just above its line however long it is.
+              style={
+                axis === 'y'
+                  ? { writingMode: 'vertical-rl', transform: 'rotate(180deg)', marginLeft: 2, marginBottom: 6 }
+                  : undefined
+              }
+            >
               {i / 10}
             </span>
           )}
@@ -1034,7 +1037,12 @@ export const Canvas: React.FC<CanvasProps> = ({
         </div>
       </div>
 
-      <div className="flex flex-1 relative" style={{ minHeight: 'calc(100% - 20px)' }}>
+      {/* Must span all pages in both directions: the vertical ruler ends where
+          this box does, and stops sticking there. */}
+      <div
+        className="flex grow shrink-0 basis-auto relative"
+        style={{ minHeight: 'calc(100% - 20px)', minWidth: `calc(${pageW * zoom}px + 8rem + 20px)` }}
+      >
         {/* Y Ruler: above the active page (z-10), which slides under it when zoomed in */}
         <div className="w-5 bg-slate-900 border-r border-slate-800 shrink-0 sticky left-0 z-[15] overflow-hidden dtp-no-print">
           <div className="absolute inset-0 bg-slate-900/40">
