@@ -1,0 +1,159 @@
+{
+  "projectName": "名札",
+  "preset": "BusinessCard",
+  "isLandscape": false,
+  "pages": [
+    {
+      "id": "c1",
+      "name": "名札",
+      "backgroundColor": "#ffffff"
+    }
+  ],
+  "elements": [
+    {
+      "id": "el-1",
+      "type": "shape",
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 208,
+      "rotation": 0,
+      "opacity": 1,
+      "locked": false,
+      "visible": true,
+      "pageId": "c1",
+      "padding": 0,
+      "borderRadius": 0,
+      "borderWidth": 0,
+      "borderStyle": "none",
+      "backgroundColor": "transparent",
+      "color": "#2f3e46",
+      "fontFamily": "\"Yu Gothic\", \"YuGothic\", sans-serif",
+      "fontSize": 14,
+      "lineHeight": 1.8,
+      "shapeType": "rectangle",
+      "fillColor": "#1c4b5c"
+    },
+    {
+      "id": "el-2",
+      "type": "text",
+      "x": 40,
+      "y": 28,
+      "width": 280,
+      "height": 22,
+      "rotation": 0,
+      "opacity": 1,
+      "locked": false,
+      "visible": true,
+      "pageId": "c1",
+      "padding": 0,
+      "borderRadius": 0,
+      "borderWidth": 0,
+      "borderStyle": "none",
+      "backgroundColor": "transparent",
+      "color": "#6b7280",
+      "fontFamily": "\"Yu Gothic\", \"YuGothic\", sans-serif",
+      "fontSize": 12,
+      "lineHeight": 1.8,
+      "text": "{{所属}}"
+    },
+    {
+      "id": "el-3",
+      "type": "text",
+      "x": 40,
+      "y": 66,
+      "width": 280,
+      "height": 56,
+      "rotation": 0,
+      "opacity": 1,
+      "locked": false,
+      "visible": true,
+      "pageId": "c1",
+      "padding": 0,
+      "borderRadius": 0,
+      "borderWidth": 0,
+      "borderStyle": "none",
+      "backgroundColor": "transparent",
+      "color": "#1c4b5c",
+      "fontFamily": "\"Yu Mincho\", \"YuMincho\", serif",
+      "fontSize": 32,
+      "lineHeight": 1.5,
+      "text": "{{氏名}}",
+      "fontWeight": "bold"
+    },
+    {
+      "id": "el-4",
+      "type": "text",
+      "x": 40,
+      "y": 120,
+      "width": 280,
+      "height": 22,
+      "rotation": 0,
+      "opacity": 1,
+      "locked": false,
+      "visible": true,
+      "pageId": "c1",
+      "padding": 0,
+      "borderRadius": 0,
+      "borderWidth": 0,
+      "borderStyle": "none",
+      "backgroundColor": "transparent",
+      "color": "#2f3e46",
+      "fontFamily": "\"Yu Gothic\", \"YuGothic\", sans-serif",
+      "fontSize": 12,
+      "lineHeight": 1.8,
+      "text": "{{ふりがな}}"
+    },
+    {
+      "id": "el-5",
+      "type": "text",
+      "x": 40,
+      "y": 164,
+      "width": 280,
+      "height": 22,
+      "rotation": 0,
+      "opacity": 1,
+      "locked": false,
+      "visible": true,
+      "pageId": "c1",
+      "padding": 0,
+      "borderRadius": 0,
+      "borderWidth": 0,
+      "borderStyle": "none",
+      "backgroundColor": "transparent",
+      "color": "#c8453b",
+      "fontFamily": "\"Yu Gothic\", \"YuGothic\", sans-serif",
+      "fontSize": 11,
+      "lineHeight": 1.8,
+      "text": "港町まつり 実行委員会"
+    }
+  ],
+  "variables": {},
+  "textStyles": [
+    {
+      "id": "st-h",
+      "name": "見出し",
+      "props": {
+        "fontFamily": "\"Yu Mincho\", \"YuMincho\", serif",
+        "fontSize": 24,
+        "fontWeight": "bold",
+        "color": "#1c4b5c",
+        "lineHeight": 1.4
+      }
+    },
+    {
+      "id": "st-b",
+      "name": "本文",
+      "props": {
+        "fontFamily": "\"Yu Gothic\", \"YuGothic\", sans-serif",
+        "fontSize": 14,
+        "color": "#2f3e46",
+        "lineHeight": 1.8
+      }
+    }
+  ],
+  "printSettings": {
+    "bleedMm": 0,
+    "cropMarks": false
+  }
+}
