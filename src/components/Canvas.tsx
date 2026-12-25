@@ -1,7 +1,8 @@
-import React, { useRef, useEffect, useState } from 'react';
+import React, { useCallback, useRef, useEffect, useLayoutEffect, useState } from 'react';
 import { DTPElement, Page, PageDimensions, PRESETS, PagePreset } from '../types';
 import { ElementContent } from './ElementContent';
 import { getRenderElementsForPage } from '../utils/masterPages';
+import { resizeRect, resizeRotatedRect, rotationFromPointer, snapResizedEdges } from '../utils/geometry';
 import { Move, RotateCcw, Lock } from 'lucide-react';
 
 interface CanvasProps {
@@ -31,7 +32,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   selectedElementIds,
   setSelectedElementIds,
   activePageId,
-  setActivePageId,
+  setActivePageId: onActivePageChange,
   zoom,
   setZoom,
   snapToGrid,
@@ -42,6 +43,19 @@ export const Canvas: React.FC<CanvasProps> = ({
   showGridBackground = false,
 }) => {
   const canvasViewportRef = useRef<HTMLDivElement>(null);
+  const pageAreaRef = useRef<HTMLDivElement>(null);
+
+  // Remembers the page this component itself activated (by click or scroll), so
+  // the effect further down can tell those apart from changes made elsewhere
+  // (page list, "add page", undo) — only the latter should scroll the canvas.
+  const activatedHereRef = useRef<string | null>(null);
+  const setActivePageId = useCallback(
+    (id: string) => {
+      activatedHereRef.current = id;
+      onActivePageChange(id);
+    },
+    [onActivePageChange],
+  );
 
   // Zoom with Ctrl + Scroll and Pan with Shift + Scroll
   useEffect(() => {
@@ -164,6 +178,9 @@ export const Canvas: React.FC<CanvasProps> = ({
   // on a page the user isn't looking at — which reads as "my page's content
   // disappeared" when they later scroll back to what they thought was blank.
   const pageVisibilityRef = useRef<Map<string, number>>(new Map());
+  const activePageIdRef = useRef(activePageId);
+  activePageIdRef.current = activePageId;
+  const pageIdsKey = pages.map((p) => p.id).join('|');
   useEffect(() => {
     const viewport = canvasViewportRef.current;
     if (!viewport) return;
@@ -175,15 +192,17 @@ export const Canvas: React.FC<CanvasProps> = ({
           if (pageId) pageVisibilityRef.current.set(pageId, entry.intersectionRatio);
         });
 
-        let bestId: string | null = null;
-        let bestRatio = 0;
+        // Start from the active page so that a tie (several pages fully
+        // visible when zoomed out) never steals activation from it.
+        let bestId = activePageIdRef.current;
+        let bestRatio = pageVisibilityRef.current.get(bestId) ?? 0;
         pageVisibilityRef.current.forEach((ratio, id) => {
           if (ratio > bestRatio) {
             bestRatio = ratio;
             bestId = id;
           }
         });
-        if (bestId) setActivePageId(bestId);
+        if (bestId !== activePageIdRef.current) setActivePageId(bestId);
       },
       { root: viewport, threshold: [0, 0.1, 0.25, 0.5, 0.75, 1] },
     );
@@ -195,7 +214,29 @@ export const Canvas: React.FC<CanvasProps> = ({
       observer.disconnect();
       pageVisibilityRef.current.clear();
     };
-  }, [pages, setActivePageId]);
+  }, [pageIdsKey, setActivePageId]);
+
+  // A page activated outside the canvas must be brought into view. Otherwise
+  // the observer above would hand activation straight back to whichever page is
+  // still on screen, and a newly added page could never receive elements.
+  const isFirstRenderRef = useRef(true);
+  useEffect(() => {
+    const activatedHere = activatedHereRef.current === activePageId;
+    activatedHereRef.current = null;
+    if (isFirstRenderRef.current) {
+      isFirstRenderRef.current = false;
+      return;
+    }
+    if (activatedHere) return;
+
+    const viewport = canvasViewportRef.current;
+    const pageEl = viewport?.querySelector<HTMLElement>(`[data-page-id="${activePageId}"]`);
+    if (!viewport || !pageEl) return;
+    const top = pageEl.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+    // 84px = ruler (20) + page area padding (64): the first page lands at 0.
+    viewport.scrollTop += top - 84;
+    // pageIdsKey: follow the active page when pages are reordered or removed.
+  }, [activePageId, pageIdsKey]);
 
   const [dragState, setDragState] = useState<{
     type: 'move' | 'resize' | 'rotate' | null;
@@ -252,6 +293,27 @@ export const Canvas: React.FC<CanvasProps> = ({
   const mmH = isLandscape ? activeDim.mmWidth : activeDim.mmHeight;
 
   const mmToPx = pageW / mmW;
+
+  // Where the active page's top-left corner sits along each ruler, so that the
+  // rulers' 0 is the page origin. Uses layout offsets rather than bounding
+  // rects, which would be off while the zoom transition is still running.
+  const [rulerOrigin, setRulerOrigin] = useState({ x: 0, y: 0 });
+  useLayoutEffect(() => {
+    const area = pageAreaRef.current;
+    const pageEl = area?.querySelector<HTMLElement>(`[data-page-id="${activePageId}"]`);
+    if (!area || !pageEl) return;
+
+    const measure = () => {
+      // The page scales around its top centre; 20px is the vertical ruler.
+      const x = pageEl.offsetLeft + (pageW * (1 - zoom)) / 2 - 20;
+      const y = pageEl.offsetTop;
+      setRulerOrigin((prev) => (prev.x === x && prev.y === y ? prev : { x, y }));
+    };
+    measure();
+    const resizeObserver = new ResizeObserver(measure);
+    resizeObserver.observe(area);
+    return () => resizeObserver.disconnect();
+  }, [activePageId, pageIdsKey, zoom, pageW, pageH]);
 
   // Handle click on canvas background to deselect
   const handleCanvasClick = (e: React.MouseEvent) => {
@@ -615,47 +677,49 @@ export const Canvas: React.FC<CanvasProps> = ({
         }
       } 
       else if (dragState.type === 'resize' && dragState.resizeHandle) {
-        let newWidth = dragState.startWidth;
-        let newHeight = dragState.startHeight;
-        let newX = dragState.startLeft;
-        let newY = dragState.startTop;
-
         const handle = dragState.resizeHandle;
+        const ratioLocked = element.aspectRatioLocked || e.shiftKey;
 
-        // Horizontals
-        if (handle.includes('e')) {
-          newWidth = Math.max(10, dragState.startWidth + dx);
-        } else if (handle.includes('w')) {
-          const delta = Math.min(dragState.startWidth - 10, dx);
-          newWidth = dragState.startWidth - delta;
-          newX = dragState.startLeft + delta;
+        // A rotated element's edges aren't parallel to the page, so grid and
+        // edge snapping have nothing meaningful to align to.
+        if (dragState.startRotation % 360 !== 0) {
+          onUpdateElement(
+            dragState.elementId,
+            resizeRotatedRect(
+              {
+                x: dragState.startLeft,
+                y: dragState.startTop,
+                width: dragState.startWidth,
+                height: dragState.startHeight,
+              },
+              dragState.startRotation,
+              handle,
+              dx,
+              dy,
+              { keepRatio: ratioLocked },
+            ),
+          );
+          return;
         }
 
-        // Verticals
-        if (handle.includes('s')) {
-          newHeight = Math.max(10, dragState.startHeight + dy);
-        } else if (handle.includes('n')) {
-          const delta = Math.min(dragState.startHeight - 10, dy);
-          newHeight = dragState.startHeight - delta;
-          newY = dragState.startTop + delta;
-        }
-
-        // Aspect ratio lock if configured or if Shift is pressed
-        if (element.aspectRatioLocked || e.shiftKey) {
-          const ratio = dragState.startWidth / dragState.startHeight;
-          if (handle === 'se' || handle === 'nw' || handle === 'ne' || handle === 'sw') {
-            if (newWidth / ratio !== newHeight) {
-              newHeight = Math.round(newWidth / ratio);
-            }
-          }
-        }
+        let { x: newX, y: newY, width: newWidth, height: newHeight } = resizeRect(
+          {
+            x: dragState.startLeft,
+            y: dragState.startTop,
+            width: dragState.startWidth,
+            height: dragState.startHeight,
+          },
+          handle,
+          dx,
+          dy,
+          { keepRatio: ratioLocked, gridSize: snapToGrid ? 10 : undefined },
+        );
 
         // Edge snapping while resizing: the edge being dragged sticks to the
         // page/margin lines and to the edges and centers of the other elements
         // on the page — the same targets the move drag already snaps to.
         // Skipped when the aspect ratio is locked, where snapping one edge
         // would fight the ratio that recomputes the other.
-        const ratioLocked = element.aspectRatioLocked || e.shiftKey;
         const resizeGuides: typeof guideLines = [];
         // Track which dimension snapped so the grid rounding below doesn't
         // immediately pull the edge back off its target.
@@ -744,15 +808,12 @@ export const Canvas: React.FC<CanvasProps> = ({
 
         setGuideLines(resizeGuides);
 
-        if (snapToGrid) {
-          if (!snappedEdgeX) {
-            newWidth = Math.round(newWidth / 10) * 10;
-            newX = Math.round(newX / 10) * 10;
-          }
-          if (!snappedEdgeY) {
-            newHeight = Math.round(newHeight / 10) * 10;
-            newY = Math.round(newY / 10) * 10;
-          }
+        if (snapToGrid && !ratioLocked) {
+          ({ x: newX, y: newY, width: newWidth, height: newHeight } = snapResizedEdges(
+            { x: newX, y: newY, width: newWidth, height: newHeight },
+            handle,
+            { x: !snappedEdgeX, y: !snappedEdgeY },
+          ));
         }
 
         onUpdateElement(dragState.elementId, {
@@ -770,15 +831,12 @@ export const Canvas: React.FC<CanvasProps> = ({
         const centerX = rect.left + rect.width / 2;
         const centerY = rect.top + rect.height / 2;
 
-        // Angle relative to center
-        const angleRad = Math.atan2(e.clientY - centerY, e.clientX - centerX);
-        let angleDeg = Math.round((angleRad * 180) / Math.PI) - 90; // offset so 12 o'clock is 0deg
-        if (angleDeg < 0) angleDeg += 360;
-
-        // Snap rotation to 15 degrees if Shift is pressed
-        if (e.shiftKey) {
-          angleDeg = Math.round(angleDeg / 15) * 15;
-        }
+        // Shift snaps to 15 degree steps
+        const angleDeg = rotationFromPointer(
+          e.clientX - centerX,
+          e.clientY - centerY,
+          e.shiftKey ? 15 : 1,
+        );
 
         onUpdateElement(dragState.elementId, { rotation: angleDeg });
       }
@@ -817,6 +875,9 @@ export const Canvas: React.FC<CanvasProps> = ({
 
     e.stopPropagation();
     e.preventDefault();
+    // preventDefault also suppresses the browser's own focus change, so without
+    // this the Inspector field stays focused and swallows Delete / arrow keys.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 
     const element = elements.find(el => el.id === elId);
     if (!element) return;
@@ -886,7 +947,7 @@ export const Canvas: React.FC<CanvasProps> = ({
     
     // Create ticks at 5mm intervals
     for (let i = 0; i <= size; i += 5) {
-      const pos = i * mmToPx * zoom;
+      const pos = rulerOrigin[axis] + i * mmToPx * zoom;
       const isCm = i % 10 === 0;
       
       ticks.push(
@@ -925,6 +986,7 @@ export const Canvas: React.FC<CanvasProps> = ({
       className={`flex-1 overflow-auto bg-slate-950 flex flex-col relative select-none ${
         isSpaceHeld ? 'cursor-grab [&_*]:cursor-grab' : ''
       }`}
+      id="dtp-canvas-viewport"
       ref={canvasViewportRef}
       onClick={handleCanvasClick}
     >
@@ -933,7 +995,7 @@ export const Canvas: React.FC<CanvasProps> = ({
         {/* Intersection block */}
         <div className="w-5 h-5 bg-slate-950 border-r border-slate-800 shrink-0 select-none flex items-center justify-center text-[8px] text-slate-600 font-bold">mm</div>
         {/* X Ruler */}
-        <div className="flex-1 relative h-full overflow-hidden" style={{ minWidth: `${pageW * zoom + 100}px` }}>
+        <div className="flex-1 relative h-full overflow-hidden" style={{ minWidth: `calc(${pageW * zoom}px + 8rem)` }}>
           <div className="absolute inset-0 bg-slate-900/40">
             {renderRulerTicks('x')}
           </div>
@@ -942,7 +1004,7 @@ export const Canvas: React.FC<CanvasProps> = ({
 
       <div className="flex flex-1 relative" style={{ minHeight: 'calc(100% - 20px)' }}>
         {/* Y Ruler */}
-        <div className="w-5 bg-slate-900 border-r border-slate-800 shrink-0 sticky left-0 z-10 overflow-hidden pt-1.5 dtp-no-print">
+        <div className="w-5 bg-slate-900 border-r border-slate-800 shrink-0 sticky left-0 z-10 overflow-hidden dtp-no-print">
           <div className="absolute inset-0 bg-slate-900/40">
             {renderRulerTicks('y')}
           </div>
@@ -950,6 +1012,7 @@ export const Canvas: React.FC<CanvasProps> = ({
 
         {/* Scrollable Canvas Box */}
         <div 
+          ref={pageAreaRef}
           className="flex-1 p-16 flex flex-col items-center gap-12 overflow-visible dtp-page-outer"
           style={{
             minWidth: `calc(${pageW * zoom}px + 8rem)`,
@@ -1112,6 +1175,7 @@ export const Canvas: React.FC<CanvasProps> = ({
                           element={el}
                           pageIndex={pageIndex}
                           totalPages={totalPages}
+                          pageName={page.name}
                           allElements={elements}
                         />
 
@@ -1171,7 +1235,7 @@ export const Canvas: React.FC<CanvasProps> = ({
 
                 {/* Page Number Indicator */}
                 <div className="absolute bottom-3 right-4 text-[9px] text-slate-400 font-mono font-bold select-none dtp-no-print">
-                  {page.name} (A4: {mmW}x{mmH}mm)
+                  {page.name} ({activeDim.name}: {mmW}x{mmH}mm)
                 </div>
               </div>
               </React.Fragment>

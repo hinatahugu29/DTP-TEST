@@ -22,7 +22,8 @@ import {
   Files,
   Workflow,
   Save,
-  Star
+  Star,
+  FileCode2
 } from 'lucide-react';
 import { ElementType, ShapeType, DTPElement, Page } from '../types';
 import { TEMPLATES } from '../utils/templates';
@@ -44,7 +45,7 @@ interface SidebarProps {
   onAddPage: () => void;
   onDeletePage: (pageId: string) => void;
   onDuplicatePage: (pageId: string) => void;
-  onReorderPages: (pages: Page[]) => void;
+  onMovePage: (pageId: string, direction: 'up' | 'down') => void;
   onToggleLock: (elementId: string) => void;
   onToggleVisibility: (elementId: string) => void;
   onDeleteElements: (elementIds: string[]) => void;
@@ -71,6 +72,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onAddPage,
   onDeletePage,
   onDuplicatePage,
+  onMovePage,
   onToggleLock,
   onToggleVisibility,
   onDeleteElements,
@@ -92,6 +94,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       case 'text': return <Type size={14} className="text-amber-400" />;
       case 'markdown': return <FileText size={14} className="text-emerald-400" />;
       case 'latex': return <Sigma size={14} className="text-sky-400" />;
+      case 'typst': return <FileCode2 size={14} className="text-cyan-400" />;
       case 'html': return <Code size={14} className="text-pink-400" />;
       case 'image': return <Image size={14} className="text-blue-400" />;
       case 'shape':
@@ -111,6 +114,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       case 'text': return 'テキストブロック';
       case 'markdown': return 'Markdownブロック';
       case 'latex': return 'LaTeX数式';
+      case 'typst': return 'Typst組版';
       case 'html': return 'カスタムHTML';
       case 'image': return '画像';
       case 'shape': return `図形 (${el.shapeType})`;
@@ -262,6 +266,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </div>
                 </div>
               </button>
+
+              {/* Typst Typesetting Block */}
+              <button
+                onClick={() => onAddElement('typst')}
+                className="flex flex-col items-center justify-center gap-2 p-3 bg-[#222]/30 hover:bg-[#222]/80 border border-[#2A2A2A] hover:border-cyan-500/50 rounded-lg group transition text-center col-span-2 cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="bg-cyan-500/10 group-hover:bg-cyan-500/20 text-cyan-400 p-2 rounded-md transition">
+                    <FileCode2 size={18} />
+                  </div>
+                  <div className="text-left">
+                    <span className="text-xs font-semibold text-slate-200 block">Typst 組版 (ベクターSVG)</span>
+                    <span className="text-[9px] text-slate-500">高度な数式・表・段組を Rust 内蔵エンジンで高速組版</span>
+                  </div>
+                </div>
+              </button>
             </div>
 
             {/* Shapes list */}
@@ -326,7 +346,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
 
               <div className="space-y-1 max-h-44 overflow-y-auto pr-1 bg-[#0C0C0C]/30 p-2 rounded border border-[#2A2A2A] mb-4">
-                {pages.filter(p => !p.isMaster).map((page, index) => (
+                {pages.filter(p => !p.isMaster).map((page, index, normalPages) => (
                   <div
                     key={page.id}
                     onClick={() => setActivePageId(page.id)}
@@ -342,6 +362,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onMovePage(page.id, 'up');
+                        }}
+                        disabled={index === 0}
+                        className="p-1 hover:bg-[#2A2A2A] hover:text-[#D4AF37] rounded text-slate-500 disabled:opacity-30 disabled:pointer-events-none"
+                        title="ページを前へ移動"
+                      >
+                        <ChevronUp size={11} />
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onMovePage(page.id, 'down');
+                        }}
+                        disabled={index === normalPages.length - 1}
+                        className="p-1 hover:bg-[#2A2A2A] hover:text-[#D4AF37] rounded text-slate-500 disabled:opacity-30 disabled:pointer-events-none"
+                        title="ページを後ろへ移動"
+                      >
+                        <ChevronDown size={11} />
+                      </button>
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
@@ -530,7 +572,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             e.stopPropagation();
                             onDeleteElements([el.id]);
                           }}
-                          className="p-1 hover:bg-rose-950/40 text-slate-600 hover:text-rose-400 rounded ml-1"
+                          disabled={el.locked}
+                          className="p-1 hover:bg-rose-950/40 text-slate-600 hover:text-rose-400 rounded ml-1 disabled:opacity-30 disabled:pointer-events-none"
                           title="削除"
                         >
                           <Trash2 size={11} />

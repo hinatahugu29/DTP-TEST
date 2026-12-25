@@ -1,0 +1,200 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { nextPageNumber, resetUpdateBurstForTest, useDocumentStore } from '../useDocumentStore';
+import { TEMPLATES } from '../../utils/templates';
+
+describe('useDocumentStore', () => {
+  beforeEach(() => {
+    resetUpdateBurstForTest();
+    useDocumentStore.setState({
+      projectName: 'テスト',
+      preset: 'A4',
+      isLandscape: false,
+      pages: [{ id: 'page-1', name: 'ページ 1', backgroundColor: '#ffffff' }],
+      elements: [],
+      variables: {},
+      showVariablePreview: true,
+      selectedElementIds: [],
+      activePageId: 'page-1',
+      copiedElements: [],
+      past: [],
+      future: [],
+      hydrated: true,
+    });
+  });
+
+  it('adds, updates in batch, groups, ungroups, and supports undo/redo', () => {
+    const store = useDocumentStore.getState();
+    const el1 = store.addElement('text');
+    const el2 = store.addElement('shape', { shapeType: 'rectangle' });
+
+    expect(useDocumentStore.getState().elements).toHaveLength(2);
+    expect(useDocumentStore.getState().past).toHaveLength(2);
+
+    // Batch update both elements
+    resetUpdateBurstForTest();
+    useDocumentStore.getState().updateElements([
+      { id: el1.id, updates: { x: 100 } },
+      { id: el2.id, updates: { x: 200 } },
+    ]);
+    const afterBatch = useDocumentStore.getState().elements;
+    expect(afterBatch.find((e) => e.id === el1.id)?.x).toBe(100);
+    expect(afterBatch.find((e) => e.id === el2.id)?.x).toBe(200);
+
+    // Group & ungroup
+    useDocumentStore.getState().setSelectedElementIds([el1.id, el2.id]);
+    useDocumentStore.getState().groupElements();
+    const grouped = useDocumentStore.getState().elements;
+    expect(grouped[0].groupId).toBeDefined();
+    expect(grouped[0].groupId).toBe(grouped[1].groupId);
+
+    useDocumentStore.getState().ungroupElements();
+    expect(useDocumentStore.getState().elements[0].groupId).toBeUndefined();
+
+    // Undo restores grouping
+    useDocumentStore.getState().undo();
+    expect(useDocumentStore.getState().elements[0].groupId).toBeDefined();
+
+    // Redo ungroups again
+    useDocumentStore.getState().redo();
+    expect(useDocumentStore.getState().elements[0].groupId).toBeUndefined();
+  });
+
+  it('adds, duplicates, and deletes pages while preserving non-colliding page numbers', () => {
+    expect(
+      nextPageNumber(
+        [
+          { id: '1', name: 'ページ 1', backgroundColor: '#fff' },
+          { id: '3', name: 'ページ 3', backgroundColor: '#fff' },
+        ],
+        /^ページ (\d+)$/,
+      ),
+    ).toBe(4);
+
+    useDocumentStore.getState().addPage();
+    expect(useDocumentStore.getState().pages).toHaveLength(2);
+    const secondPageId = useDocumentStore.getState().pages[1].id;
+
+    useDocumentStore.getState().addElement('text');
+    useDocumentStore.getState().duplicatePage(secondPageId);
+    expect(useDocumentStore.getState().pages).toHaveLength(3);
+    expect(useDocumentStore.getState().elements).toHaveLength(2);
+
+    useDocumentStore.getState().deletePage(secondPageId);
+    expect(useDocumentStore.getState().pages).toHaveLength(2);
+    expect(useDocumentStore.getState().elements).toHaveLength(1);
+  });
+
+  it('copies and pastes with cascade offset when overlapping on the same page', () => {
+    const el = useDocumentStore.getState().addElement('text');
+    useDocumentStore.getState().setSelectedElementIds([el.id]);
+    useDocumentStore.getState().copySelected();
+    useDocumentStore.getState().pasteCopied();
+
+    const els = useDocumentStore.getState().elements;
+    expect(els).toHaveLength(2);
+    expect(els[1].x).toBe(els[0].x + 30);
+    expect(els[1].y).toBe(els[0].y + 30);
+  });
+
+  it('sets, renames, deletes custom document variables with undo/redo support', () => {
+    useDocumentStore.getState().setVariable('author', '山田太郎');
+    expect(useDocumentStore.getState().variables).toEqual({ author: '山田太郎' });
+
+    resetUpdateBurstForTest();
+    useDocumentStore.getState().renameVariable('author', 'writer');
+    expect(useDocumentStore.getState().variables).toEqual({ writer: '山田太郎' });
+
+    useDocumentStore.getState().deleteVariable('writer');
+    expect(useDocumentStore.getState().variables).toEqual({});
+
+    useDocumentStore.getState().undo();
+    expect(useDocumentStore.getState().variables).toEqual({ writer: '山田太郎' });
+
+    useDocumentStore.getState().undo();
+    expect(useDocumentStore.getState().variables).toEqual({ author: '山田太郎' });
+  });
+
+  it('records an edit made right after undo as its own step and clears redo', () => {
+    const el = useDocumentStore.getState().addElement('text');
+    const originalX = el.x;
+    useDocumentStore.getState().updateElement(el.id, { x: 500 });
+    useDocumentStore.getState().undo();
+    expect(useDocumentStore.getState().elements[0].x).toBe(originalX);
+
+    useDocumentStore.getState().updateElement(el.id, { x: 600 });
+    expect(useDocumentStore.getState().future).toHaveLength(0);
+    useDocumentStore.getState().undo();
+    expect(useDocumentStore.getState().elements[0].x).toBe(originalX);
+  });
+
+  it('does not merge an edit into the gesture before a discrete action', () => {
+    const el = useDocumentStore.getState().addElement('text');
+    useDocumentStore.getState().updateElement(el.id, { x: 500 });
+    useDocumentStore.getState().addElement('shape');
+    useDocumentStore.getState().updateElement(el.id, { x: 600 });
+    useDocumentStore.getState().undo();
+    expect(useDocumentStore.getState().elements).toHaveLength(2);
+    expect(useDocumentStore.getState().elements[0].x).toBe(500);
+  });
+
+  it('activates a normal page, not the master, when loading a template', () => {
+    useDocumentStore.getState().loadTemplate('マスター機能付・企画提案書');
+    const { pages, activePageId } = useDocumentStore.getState();
+    expect(pages.some((p) => p.isMaster)).toBe(true);
+    expect(pages.find((p) => p.id === activePageId)?.isMaster).toBeFalsy();
+  });
+
+  it('never deletes the last normal page', () => {
+    useDocumentStore.getState().addMasterPage();
+    useDocumentStore.getState().deletePage('page-1');
+    expect(useDocumentStore.getState().pages.some((p) => p.id === 'page-1')).toBe(true);
+  });
+
+  it('loads the elements of every page of every template, without duplicate ids', () => {
+    for (const template of TEMPLATES) {
+      useDocumentStore.getState().loadTemplate(template.name);
+      const { pages, elements } = useDocumentStore.getState();
+      for (const page of pages) {
+        expect(elements.some((el) => el.pageId === page.id), `${template.name} / ${page.name}`).toBe(true);
+      }
+      expect(new Set(elements.map((el) => el.id)).size).toBe(elements.length);
+    }
+  });
+
+  it('keeps locked elements when deleting a selection', () => {
+    const locked = useDocumentStore.getState().addElement('text');
+    useDocumentStore.getState().toggleLock(locked.id);
+    useDocumentStore.getState().addElement('text');
+    useDocumentStore.getState().selectAllOnActivePage();
+    useDocumentStore.getState().deleteElements(useDocumentStore.getState().selectedElementIds);
+    const state = useDocumentStore.getState();
+    expect(state.elements.map((el) => el.id)).toEqual([locked.id]);
+    expect(state.selectedElementIds).toEqual([locked.id]);
+  });
+
+  it('moves pages past master pages and stops at the ends', () => {
+    useDocumentStore.getState().addMasterPage();
+    useDocumentStore.getState().addPage();
+    const second = useDocumentStore.getState().pages[2].id;
+    const order = () => useDocumentStore.getState().pages.filter((p) => !p.isMaster).map((p) => p.id);
+    useDocumentStore.getState().movePage(second, 'up');
+    expect(order()).toEqual([second, 'page-1']);
+    const steps = useDocumentStore.getState().past.length;
+    useDocumentStore.getState().movePage(second, 'up');
+    expect(useDocumentStore.getState().past).toHaveLength(steps);
+    useDocumentStore.getState().undo();
+    expect(order()).toEqual(['page-1', second]);
+  });
+
+  it('renames a variable together with its references, refusing collisions', () => {
+    const store = useDocumentStore.getState();
+    store.setVariables({ author: 'A', title: 'T' });
+    const el = store.addElement('text');
+    store.updateElement(el.id, { text: '{{author}} {{ author | 不明 }} {{title}}' });
+    store.renameVariable('author', 'title');
+    expect(useDocumentStore.getState().variables).toEqual({ author: 'A', title: 'T' });
+    store.renameVariable('author', 'writer');
+    expect(useDocumentStore.getState().variables).toEqual({ writer: 'A', title: 'T' });
+    expect(useDocumentStore.getState().elements[0].text).toBe('{{writer}} {{writer | 不明}} {{title}}');
+  });
+});

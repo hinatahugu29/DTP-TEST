@@ -1,5 +1,41 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { DTPElement } from '../types';
+
+interface ArrowShapeProps {
+  color: string;
+  strokeWidth: number;
+  dash?: string;
+  dashCap?: 'round';
+}
+
+const ArrowShape: React.FC<ArrowShapeProps> = ({ color, strokeWidth, dash, dashCap }) => {
+  // The same element is mounted several times (canvas, print deck, once per page
+  // for masters). A shared marker id would resolve to the first copy, which is
+  // inside the hidden editor while printing — and the arrowhead would vanish.
+  const markerId = `arrowhead-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
+  return (
+    <svg className="w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none">
+      <defs>
+        {/* Small arrowhead, kept inside the element bounds (refX near the tip). */}
+        <marker id={markerId} markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto">
+          <polygon points="0,0 5,2.5 0,5" fill={color} />
+        </marker>
+      </defs>
+      <line
+        x1="6"
+        y1="50"
+        x2="84"
+        y2="50"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeDasharray={dash}
+        strokeLinecap={dashCap}
+        markerEnd={`url(#${markerId})`}
+        vectorEffect="non-scaling-stroke"
+      />
+    </svg>
+  );
+};
 
 // Shared SVG/div shape renderer used by both the on-screen Canvas and the
 // print/export container so the two never diverge.
@@ -61,31 +97,15 @@ export const renderShape = (el: DTPElement) => {
           />
         </svg>
       );
-    case 'arrow': {
-      const arrowColor = fill !== 'transparent' ? fill : stroke;
+    case 'arrow':
       return (
-        <svg className="w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none">
-          <defs>
-            {/* Small arrowhead, kept inside the element bounds (refX near the tip). */}
-            <marker id={`arrowhead-${el.id}`} markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto">
-              <polygon points="0,0 5,2.5 0,5" fill={arrowColor} />
-            </marker>
-          </defs>
-          <line
-            x1="6"
-            y1="50"
-            x2="84"
-            y2="50"
-            stroke={arrowColor}
-            strokeWidth={strokeW || 4}
-            strokeDasharray={dash}
-            strokeLinecap={dashCap}
-            markerEnd={`url(#arrowhead-${el.id})`}
-            vectorEffect="non-scaling-stroke"
-          />
-        </svg>
+        <ArrowShape
+          color={fill !== 'transparent' ? fill : stroke}
+          strokeWidth={strokeW || 4}
+          dash={dash}
+          dashCap={dashCap}
+        />
       );
-    }
     case 'star':
       return (
         <svg className="w-full h-full" viewBox="0 0 24 24" preserveAspectRatio="none">
@@ -114,6 +134,20 @@ export const renderShape = (el: DTPElement) => {
       );
   }
 };
+
+// The Inspector stores weights by name, but CSS only knows 'normal' and 'bold';
+// anything else ('semibold', 'black', ...) is dropped as invalid unless mapped.
+const FONT_WEIGHTS: Record<string, number> = {
+  light: 300,
+  normal: 400,
+  medium: 500,
+  semibold: 600,
+  bold: 700,
+  black: 900,
+};
+
+export const getFontWeightStyle = (weight: string | undefined): number | string =>
+  FONT_WEIGHTS[weight ?? 'normal'] ?? weight ?? 400;
 
 // Map the app's font tokens to concrete CSS font-family strings. Unknown values
 // (e.g. raw family strings from templates like '"Yu Gothic", sans-serif') pass

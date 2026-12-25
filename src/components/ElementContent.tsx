@@ -1,8 +1,12 @@
 import React from 'react';
 import DOMPurify from 'dompurify';
-import { DTPElement } from '../types';
-import { renderShape, getFontFamilyStyle } from '../utils/renderShape';
+import { DocumentVariables, DTPElement } from '../types';
+import { renderShape, getFontFamilyStyle, getFontWeightStyle } from '../utils/renderShape';
+import { computeWrapFloats } from '../utils/textWrap';
+import { resolveVariables } from '../utils/variables';
+import { useDocumentStore } from '../store/useDocumentStore';
 import { KatexElement } from './KatexElement';
+import { TypstElement } from './TypstElement';
 import { MermaidElement } from './MermaidElement';
 import { LightweightMarkdown } from './LightweightMarkdown';
 
@@ -10,8 +14,12 @@ interface ElementContentProps {
   element: DTPElement;
   /** 1-based page number, for {{page}} token substitution. */
   pageIndex: number;
-  /** Total (normal) page count, for {{pages}} token substitution. */
+  /** Total (normal) page count, for {{pages}} / {{totalPages}} token substitution. */
   totalPages: number;
+  /** Current page display name, for {{pageName}} token substitution. */
+  pageName?: string;
+  /** Optional per-record variable overrides (used by CSV/JSON data merge). */
+  recordVariables?: DocumentVariables;
   /** All elements, used to compute text-wrap floats around images/shapes. */
   allElements?: DTPElement[];
   /** When true, render for the print/export container (no editor placeholders). */
@@ -33,53 +41,21 @@ const boxShadowValue = (shadow: DTPElement['boxShadow']): string => {
   }
 };
 
-const substituteTokens = (text: string, pageIndex: number, totalPages: number): string =>
-  text.replace(/\{\{page\}\}/g, String(pageIndex)).replace(/\{\{pages\}\}/g, String(totalPages));
-
-// Screen-only floats that push wrapped text around overlapping images/shapes.
-// Marked dtp-no-print so print/export layout is unaffected (matches prior behavior).
-const renderWrapFloats = (el: DTPElement, allElements: DTPElement[]) => {
-  const others = allElements.filter(
-    (other) =>
-      other.id !== el.id &&
-      other.pageId === el.pageId &&
-      other.visible &&
-      (other.type === 'image' || other.type === 'shape'),
-  );
-  return others.map((other) => {
-    const overlapX1 = Math.max(el.x, other.x);
-    const overlapY1 = Math.max(el.y, other.y);
-    const overlapX2 = Math.min(el.x + el.width, other.x + other.width);
-    const overlapY2 = Math.min(el.y + el.height, other.y + other.height);
-
-    if (overlapX1 < overlapX2 && overlapY1 < overlapY2) {
-      const relativeX = overlapX1 - el.x;
-      const relativeY = overlapY1 - el.y;
-      const overlapW = overlapX2 - overlapX1;
-      const overlapH = overlapY2 - overlapY1;
-      const isLeft = other.x + other.width / 2 < el.x + el.width / 2;
-
-      return (
-        <div
-          key={`wrap-${other.id}`}
-          style={{
-            float: isLeft ? 'left' : 'right',
-            width: `${overlapW}px`,
-            height: `${overlapH}px`,
-            marginTop: `${relativeY}px`,
-            marginLeft: isLeft ? '0' : `${relativeX}px`,
-            marginRight: isLeft ? `${el.width - (relativeX + overlapW)}px` : '0',
-            shapeOutside: 'inset(0px)',
-            pointerEvents: 'none',
-            backgroundColor: 'transparent',
-          }}
-          className="dtp-no-print"
-        />
-      );
-    }
-    return null;
-  });
-};
+// Invisible floats that push wrapped text around overlapping images/shapes.
+// Rendered in the print/export deck too, so line breaks match the editor.
+const renderWrapFloats = (el: DTPElement, allElements: DTPElement[]) =>
+  computeWrapFloats(el, allElements).map(({ side, width, height, shape }) => (
+    <div
+      key={`wrap-${side}`}
+      style={{
+        float: side,
+        width: `${width}px`,
+        height: `${height}px`,
+        shapeOutside: shape,
+        pointerEvents: 'none',
+      }}
+    />
+  ));
 
 /**
  * Renders the inner content box of a single element (padding/background/border/
@@ -94,9 +70,28 @@ export const ElementContent: React.FC<ElementContentProps> = ({
   element: el,
   pageIndex,
   totalPages,
+  pageName,
+  recordVariables,
   allElements,
   isPrint = false,
 }) => {
+  const projectName = useDocumentStore((s) => s.projectName);
+  const customVariables = useDocumentStore((s) => s.variables);
+  const showVariablePreview = useDocumentStore((s) => s.showVariablePreview);
+
+  const shouldResolve = isPrint || showVariablePreview;
+  const resolveText = (raw: string): string =>
+    shouldResolve
+      ? resolveVariables(raw, {
+          pageIndex,
+          totalPages,
+          pageName,
+          projectName,
+          customVariables,
+          recordVariables,
+        })
+      : raw;
+
   const filterStyle =
     el.type === 'image' && el.imageFilters
       ? {
@@ -104,7 +99,7 @@ export const ElementContent: React.FC<ElementContentProps> = ({
         }
       : undefined;
 
-  const showFloats = !isPrint && el.textWrapEnabled && allElements;
+  const showFloats = el.textWrapEnabled && allElements;
 
   // Content position within the box. LaTeX/Mermaid default to centered (their
   // historical look); everything else defaults to top-left so existing designs
@@ -124,7 +119,9 @@ export const ElementContent: React.FC<ElementContentProps> = ({
         alignItems,
         padding: `${el.padding || 0}px`,
         backgroundColor: el.backgroundColor || 'transparent',
-        borderWidth: el.borderWidth ? `${el.borderWidth}px` : '0px',
+        // Shapes draw their own outline (renderShape); a box border on top would
+        // put a second, rectangular frame around circles, stars, etc.
+        borderWidth: el.borderWidth && el.type !== 'shape' ? `${el.borderWidth}px` : '0px',
         borderStyle: el.borderStyle || 'none',
         borderColor: el.borderColor || 'transparent',
         borderRadius: `${el.borderRadius || 0}px`,
@@ -138,7 +135,7 @@ export const ElementContent: React.FC<ElementContentProps> = ({
           className="w-full select-none select-text outline-none whitespace-pre-wrap leading-normal"
           style={{
             fontSize: `${el.fontSize || 14}px`,
-            fontWeight: el.fontWeight || 'normal',
+            fontWeight: getFontWeightStyle(el.fontWeight),
             fontStyle: el.fontStyle || 'normal',
             textAlign: el.textAlign || 'left',
             color: el.color || '#000000',
@@ -150,7 +147,7 @@ export const ElementContent: React.FC<ElementContentProps> = ({
           }}
         >
           {showFloats && renderWrapFloats(el, allElements!)}
-          {substituteTokens(el.text || (isPrint ? '' : 'テキストを入力...'), pageIndex, totalPages)}
+          {resolveText(el.text || (isPrint ? '' : 'テキストを入力...'))}
         </div>
       )}
 
@@ -169,7 +166,7 @@ export const ElementContent: React.FC<ElementContentProps> = ({
         >
           {showFloats && renderWrapFloats(el, allElements!)}
           <LightweightMarkdown
-            content={substituteTokens(el.text || '', pageIndex, totalPages)}
+            content={resolveText(el.text || '')}
             codeColor={el.codeColor}
             linkColor={el.linkColor}
             tableHeaderColor={el.tableHeaderColor}
@@ -184,7 +181,20 @@ export const ElementContent: React.FC<ElementContentProps> = ({
           proportions — this is the standard way to resize KaTeX output. */}
       {el.type === 'latex' && (
         <div style={{ color: el.color || '#000000', maxWidth: '100%', fontSize: `${el.fontSize || 13}px` }}>
-          <KatexElement formula={el.text || ''} />
+          <KatexElement formula={resolveText(el.text || '')} />
+        </div>
+      )}
+
+      {/* 3b. TYPST (Rust-native Typst -> vector SVG) */}
+      {el.type === 'typst' && (
+        <div className="w-full">
+          <TypstElement
+            source={resolveText(el.text || '')}
+            widthPx={Math.max(40, el.width - (el.padding || 0) * 2)}
+            fontSizePx={el.fontSize || 13}
+            color={el.color || '#1e293b'}
+            isPrint={isPrint}
+          />
         </div>
       )}
 
@@ -219,7 +229,7 @@ export const ElementContent: React.FC<ElementContentProps> = ({
             // Sanitized: this HTML may come from an imported .dtp file authored
             // by someone else (e.g. a shared template), not just the current user.
             __html: DOMPurify.sanitize(
-              el.text || (isPrint ? '' : '<div class="text-gray-400 italic">No HTML configured</div>'),
+              resolveText(el.text || (isPrint ? '' : '<div class="text-gray-400 italic">No HTML configured</div>')),
               { USE_PROFILES: { html: true, svg: true, svgFilters: true } },
             ),
           }}
@@ -230,7 +240,7 @@ export const ElementContent: React.FC<ElementContentProps> = ({
       {el.type === 'image' &&
         (el.imageUrl ? (
           <img
-            src={el.imageUrl}
+            src={resolveText(el.imageUrl)}
             alt="DTP Graphic"
             className="w-full h-full object-cover select-none pointer-events-none"
             style={filterStyle}
@@ -254,7 +264,7 @@ export const ElementContent: React.FC<ElementContentProps> = ({
           reason they don't apply to image/shape. */}
       {el.type === 'mermaid' && (
         <div className="w-full h-full p-2 overflow-hidden bg-transparent rounded">
-          <MermaidElement code={el.text || ''} />
+          <MermaidElement code={resolveText(el.text || '')} />
         </div>
       )}
     </div>

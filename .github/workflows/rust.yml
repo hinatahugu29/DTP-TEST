@@ -1,0 +1,24 @@
+name: Rust
+
+on:
+  push:
+    branches: [main]
+    paths: [src-tauri/**, .github/workflows/rust.yml]
+  pull_request:
+    paths: [src-tauri/**, .github/workflows/rust.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      # tauri::generate_context! requires the frontend folder to exist.
+      - run: mkdir dist
+      - run: cargo test --lib --locked
+        working-directory: src-tauri

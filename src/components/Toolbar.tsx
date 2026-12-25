@@ -92,7 +92,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             <span className="font-display font-light text-sm tracking-widest uppercase text-white">
               DTP <span className="font-bold text-[#D4AF37]">WEB DESIGNER</span>
             </span>
-            <span className="text-[10px] block text-gray-500 font-mono">v1.2.0</span>
+            <span className="text-[10px] block text-gray-500 font-mono">v{__APP_VERSION__}</span>
           </div>
         </div>
 

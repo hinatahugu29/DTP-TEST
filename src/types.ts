@@ -1,4 +1,4 @@
-export type ElementType = 'text' | 'markdown' | 'latex' | 'html' | 'image' | 'shape' | 'mermaid';
+export type ElementType = 'text' | 'markdown' | 'latex' | 'typst' | 'html' | 'image' | 'shape' | 'mermaid';
 
 export type ShapeType = 'rectangle' | 'circle' | 'triangle' | 'line' | 'arrow' | 'star';
 
@@ -92,6 +92,8 @@ export const PRESETS: Record<PagePreset, PageDimensions> = {
   BusinessCard: { width: 344, height: 208, mmWidth: 91, mmHeight: 55, name: 'Business Card' }
 };
 
+export type DocumentVariables = Record<string, string>;
+
 export interface Project {
   id: string;
   name: string;
@@ -99,5 +101,6 @@ export interface Project {
   isLandscape: boolean;
   pages: Page[];
   elements: DTPElement[];
+  variables?: DocumentVariables;
   updatedAt: string;
 }

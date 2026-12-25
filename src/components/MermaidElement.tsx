@@ -1,13 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import mermaid from 'mermaid';
 
-// Initialize mermaid once
-mermaid.initialize({
-  startOnLoad: false,
-  theme: 'neutral',
-  securityLevel: 'loose',
-  flowchart: { useMaxWidth: true, htmlLabels: true },
-});
+// Mermaid is by far the largest dependency; load and initialize it only once a
+// document actually contains a diagram.
+let mermaidPromise: Promise<typeof import('mermaid').default> | null = null;
+const loadMermaid = () => (mermaidPromise ??= import('mermaid').then(({ default: mermaid }) => {
+  mermaid.initialize({
+    startOnLoad: false,
+    theme: 'neutral',
+    // Diagrams can come from an imported .dtp file written by someone else, and
+    // the SVG is injected as-is: 'loose' would let it run scripts in the app.
+    securityLevel: 'strict',
+    flowchart: { useMaxWidth: true, htmlLabels: true },
+  });
+  return mermaid;
+}));
 
 interface MermaidElementProps {
   code: string;
@@ -31,6 +37,8 @@ export const MermaidElement: React.FC<MermaidElementProps> = ({ code }) => {
     const renderDiagram = async () => {
       try {
         setError(null);
+        const mermaid = await loadMermaid();
+        if (!active) return;
         // clean any old residue before drawing
         const existing = document.getElementById(elementId.current);
         if (existing) {

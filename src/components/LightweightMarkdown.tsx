@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import katex from 'katex';
 import DOMPurify from 'dompurify';
 import { splitCells } from '../utils/markdownTable';
+import { ListWriter, parseListItem } from '../utils/markdownLists';
 
 interface LightweightMarkdownProps {
   content: string;
@@ -30,8 +31,7 @@ export const LightweightMarkdown: React.FC<LightweightMarkdownProps> = ({
 
     const lines = content.split('\n');
     let html = '';
-    let inList = false;
-    let inOrderedList = false;
+    const lists = new ListWriter();
     let inBlockquote = false;
     let inTable = false;
     // Table markup (the opening <table><thead>...) is only written once the
@@ -49,14 +49,7 @@ export const LightweightMarkdown: React.FC<LightweightMarkdownProps> = ({
 
     const closeLists = () => {
       let closed = '';
-      if (inList) {
-        closed += '</ul>';
-        inList = false;
-      }
-      if (inOrderedList) {
-        closed += '</ol>';
-        inOrderedList = false;
-      }
+      closed += lists.close();
       if (inBlockquote) {
         closed += '</blockquote>';
         inBlockquote = false;
@@ -117,7 +110,7 @@ export const LightweightMarkdown: React.FC<LightweightMarkdownProps> = ({
           codeTokens.push(
             `<code class="bg-slate-100 px-1 py-0.5 rounded font-mono" style="color:${codeColor}">${escape(codeText)}</code>`
           );
-          return `CODE${codeTokens.length - 1}`;
+          return `\uE000CODE${codeTokens.length - 1}\uE000`;
         });
 
         // 2. Escape remaining raw text
@@ -128,18 +121,26 @@ export const LightweightMarkdown: React.FC<LightweightMarkdownProps> = ({
         // text "<br>" on the page. Restored after escaping so nothing else
         // gets through, and DOMPurify still runs over the final HTML.
         t = t.replace(/&lt;br\s*\/?&gt;/gi, '<br />');
-        // Bold: **text** or __text__
+        // 2c. Stash link URLs so the emphasis passes don't eat their `_`/`*`.
+        const linkUrls: string[] = [];
+        t = t.replace(/\[(.*?)\]\((.*?)\)/g, (_m, label, url) => {
+          linkUrls.push(url.replace(/"/g, '&quot;'));
+          return `[${label}](\uE000LINK${linkUrls.length - 1}\uE000)`;
+        });
+        // Bold: **text** or __text__. As in GFM, underscores only count at word
+        // boundaries, so identifiers like snake_case_name stay intact.
         t = t.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-        t = t.replace(/__(.*?)__/g, '<strong>$1</strong>');
+        t = t.replace(/(?<![A-Za-z0-9_])__(.+?)__(?![A-Za-z0-9_])/g, '<strong>$1</strong>');
         // Italic: *text* or _text_
         t = t.replace(/\*(.*?)\*/g, '<em>$1</em>');
-        t = t.replace(/_(.*?)_/g, '<em>$1</em>');
+        t = t.replace(/(?<![A-Za-z0-9_])_(.+?)_(?![A-Za-z0-9_])/g, '<em>$1</em>');
         // Restore stashed code spans
-        t = t.replace(/CODE(\d+)/g, (_m, i) => codeTokens[Number(i)]);
+        t = t.replace(/\uE000CODE(\d+)\uE000/g, (_m, i) => codeTokens[Number(i)]);
         // Links: [text](url)
         t = t.replace(
-          /\[(.*?)\]\((.*?)\)/g,
-          `<a href="$2" class="underline" style="color:${linkColor}" target="_blank" rel="noopener noreferrer">$1</a>`
+          /\[(.*?)\]\(\uE000LINK(\d+)\uE000\)/g,
+          (_m, label, i) =>
+            `<a href="${linkUrls[Number(i)]}" class="underline" style="color:${linkColor}" target="_blank" rel="noopener noreferrer">${label}</a>`
         );
         // 3. Restore rendered math
         t = t.replace(/MATH(\d+)/g, (_m, i) => mathTokens[Number(i)]);
@@ -253,34 +254,21 @@ export const LightweightMarkdown: React.FC<LightweightMarkdownProps> = ({
         continue;
       }
 
-      // Unordered Lists
-      const ulMatch = line.match(/^[-*+]\s+(.*)$/);
-      if (ulMatch) {
-        if (!inList) {
-          html += closeLists();
-          html += '<ul class="list-disc pl-5 my-1.5 space-y-0.5">';
-          inList = true;
-        }
-        const text = parseInline(ulMatch[1]);
-        html += `<li>${text}</li>`;
-        continue;
-      }
-
-      // Ordered Lists
-      const olMatch = line.match(/^\d+\.\s+(.*)$/);
-      if (olMatch) {
-        if (!inOrderedList) {
-          html += closeLists();
-          html += '<ol class="list-decimal pl-5 my-1.5 space-y-0.5">';
-          inOrderedList = true;
-        }
-        const text = parseInline(olMatch[1]);
-        html += `<li>${text}</li>`;
+      // Lists (nested by indentation)
+      const listItem = parseListItem(line);
+      if (listItem) {
+        if (!lists.isOpen) html += closeLists();
+        html += lists.add(listItem, parseInline(listItem.text));
         continue;
       }
 
       // Empty line
       if (trimmed === '') {
+        // A blank line before an indented item doesn't end the list.
+        if (lists.isOpen) {
+          const next = parseListItem(lines.slice(i + 1).find((l) => l.trim() !== '') ?? '');
+          if (next && next.indent > 0) continue;
+        }
         html += closeLists();
         html += '<div class="h-2"></div>';
         continue;
