@@ -13,6 +13,7 @@ import { DTPElement } from '../../types';
 import { MarkdownToolbar } from '../MarkdownToolbar';
 import { EditResult, insertRowBelow, moveToAdjacentCell } from '../../utils/markdownTable';
 import { ColorSwatches } from './ColorSwatches';
+import { VariableInsertBar } from './VariableInsertBar';
 
 interface ContentAndTypographySectionProps {
   element: DTPElement;
@@ -105,6 +106,21 @@ export const ContentAndTypographySection: React.FC<ContentAndTypographySectionPr
     applyMarkdownEdit(result.text, result.start, result.end);
   };
 
+  const insertVariableToken = (token: string) => {
+    const ta = contentTextareaRef.current;
+    const currentText = element.text || '';
+    if (!ta) {
+      onUpdate({ text: currentText + token });
+      return;
+    }
+    const start = ta.selectionStart ?? currentText.length;
+    const end = ta.selectionEnd ?? currentText.length;
+    const nextText = currentText.slice(0, start) + token + currentText.slice(end);
+    const caret = start + token.length;
+    pendingSelectionRef.current = { start: caret, end: caret };
+    onUpdate({ text: nextText });
+  };
+
   const readImageFile = (file: File) => {
     const reader = new FileReader();
     reader.onload = (event) => {
@@ -138,6 +154,9 @@ export const ContentAndTypographySection: React.FC<ContentAndTypographySectionPr
               disabled={element.locked}
               onApply={(text, start, end) => applyMarkdownEdit(text, start, end)}
             />
+          )}
+          {!element.locked && (
+            <VariableInsertBar disabled={element.locked} onInsert={insertVariableToken} />
           )}
           <textarea
             ref={contentTextareaRef}
@@ -514,6 +533,14 @@ export const ContentAndTypographySection: React.FC<ContentAndTypographySectionPr
               />
               <Link size={11} className="absolute left-2.5 top-2 text-slate-500" />
             </div>
+            {!element.locked && (
+              <div className="mt-1.5">
+                <VariableInsertBar
+                  disabled={element.locked}
+                  onInsert={(token) => onUpdate({ imageUrl: (element.imageUrl || '') + token })}
+                />
+              </div>
+            )}
           </div>
 
           <div>

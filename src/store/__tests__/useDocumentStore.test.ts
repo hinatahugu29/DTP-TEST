@@ -10,6 +10,8 @@ describe('useDocumentStore', () => {
       isLandscape: false,
       pages: [{ id: 'page-1', name: 'ページ 1', backgroundColor: '#ffffff' }],
       elements: [],
+      variables: {},
+      showVariablePreview: true,
       selectedElementIds: [],
       activePageId: 'page-1',
       copiedElements: [],
@@ -91,5 +93,23 @@ describe('useDocumentStore', () => {
     expect(els).toHaveLength(2);
     expect(els[1].x).toBe(els[0].x + 30);
     expect(els[1].y).toBe(els[0].y + 30);
+  });
+
+  it('sets, renames, deletes custom document variables with undo/redo support', () => {
+    useDocumentStore.getState().setVariable('author', '山田太郎');
+    expect(useDocumentStore.getState().variables).toEqual({ author: '山田太郎' });
+
+    resetUpdateBurstForTest();
+    useDocumentStore.getState().renameVariable('author', 'writer');
+    expect(useDocumentStore.getState().variables).toEqual({ writer: '山田太郎' });
+
+    useDocumentStore.getState().deleteVariable('writer');
+    expect(useDocumentStore.getState().variables).toEqual({});
+
+    useDocumentStore.getState().undo();
+    expect(useDocumentStore.getState().variables).toEqual({ writer: '山田太郎' });
+
+    useDocumentStore.getState().undo();
+    expect(useDocumentStore.getState().variables).toEqual({ author: '山田太郎' });
   });
 });

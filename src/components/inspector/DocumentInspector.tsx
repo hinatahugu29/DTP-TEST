@@ -1,6 +1,7 @@
 import React from 'react';
 import { Settings } from 'lucide-react';
 import { Page, PagePreset, PRESETS } from '../../types';
+import { VariablesSection } from './VariablesSection';
 
 interface DocumentInspectorProps {
   activePage?: Page;
@@ -162,6 +163,9 @@ export const DocumentInspector: React.FC<DocumentInspectorProps> = ({
             />
           </div>
         </div>
+
+        {/* Document Variables */}
+        <VariablesSection />
 
         <div className="border-t border-slate-800/80 pt-4 space-y-2">
           <span className="text-[10px] uppercase font-bold text-slate-500 block">

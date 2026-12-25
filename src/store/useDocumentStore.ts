@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { DTPElement, ElementType, Page, PagePreset, ShapeType } from '../types';
+import { DocumentVariables, DTPElement, ElementType, Page, PagePreset, ShapeType } from '../types';
 import { createDefaultElement } from '../registry/elementRegistry';
 import { getPageDimensions } from '../utils/geometry';
 import { TEMPLATES } from '../utils/templates';
@@ -10,6 +10,7 @@ export interface HistorySnapshot {
   isLandscape: boolean;
   pages: Page[];
   elements: DTPElement[];
+  variables: DocumentVariables;
 }
 
 export interface PersistedProjectData {
@@ -18,6 +19,7 @@ export interface PersistedProjectData {
   isLandscape: boolean;
   pages: Page[];
   elements: DTPElement[];
+  variables?: DocumentVariables;
   showMarginGuides?: boolean;
   marginSize?: number;
   showGridBackground?: boolean;
@@ -45,11 +47,13 @@ const cloneSnapshot = (state: {
   isLandscape: boolean;
   pages: Page[];
   elements: DTPElement[];
+  variables: DocumentVariables;
 }): HistorySnapshot => ({
   preset: state.preset,
   isLandscape: state.isLandscape,
   pages: JSON.parse(JSON.stringify(state.pages)),
   elements: JSON.parse(JSON.stringify(state.elements)),
+  variables: { ...state.variables },
 });
 
 /**
@@ -84,6 +88,8 @@ export interface DocumentState {
   isLandscape: boolean;
   pages: Page[];
   elements: DTPElement[];
+  variables: DocumentVariables;
+  showVariablePreview: boolean;
 
   // Editor / Selection
   selectedElementIds: string[];
@@ -119,6 +125,13 @@ export interface DocumentState {
   setMarginSize: (size: number) => void;
   setShowGridBackground: (show: boolean) => void;
   setColorSwatches: (swatches: string[]) => void;
+
+  // Actions — Document Variables
+  setVariable: (key: string, value: string) => void;
+  renameVariable: (oldKey: string, newKey: string) => void;
+  deleteVariable: (key: string) => void;
+  setVariables: (variables: DocumentVariables) => void;
+  setShowVariablePreview: (show: boolean) => void;
 
   // Actions — Elements
   addElement: (type: ElementType, options?: { shapeType?: ShapeType }) => DTPElement;
@@ -183,6 +196,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
   isLandscape: false,
   pages: [{ id: 'page-1', name: 'ページ 1', backgroundColor: '#ffffff' }],
   elements: [],
+  variables: {},
+  showVariablePreview: true,
 
   selectedElementIds: [],
   activePageId: 'page-1',
@@ -206,6 +221,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       isLandscape: data.isLandscape ?? false,
       pages: data.pages?.length ? data.pages : [{ id: 'page-1', name: 'ページ 1', backgroundColor: '#ffffff' }],
       elements: data.elements || [],
+      variables: data.variables ? { ...data.variables } : {},
       activePageId: data.pages?.[0]?.id ?? 'page-1',
       selectedElementIds: [],
       showMarginGuides: data.showMarginGuides ?? true,
@@ -243,6 +259,50 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
   setMarginSize: (marginSize) => set({ marginSize }),
   setShowGridBackground: (showGridBackground) => set({ showGridBackground }),
   setColorSwatches: (colorSwatches) => set({ colorSwatches }),
+
+  setVariable: (key, value) => {
+    const trimmed = key.trim();
+    if (!trimmed) return;
+    set((state) => ({
+      ...beginBurstHistory(state),
+      variables: { ...state.variables, [trimmed]: value },
+    }));
+  },
+
+  renameVariable: (oldKey, newKey) => {
+    const trimmed = newKey.trim();
+    if (!trimmed || oldKey === trimmed) return;
+    set((state) => {
+      if (!Object.prototype.hasOwnProperty.call(state.variables, oldKey)) return state;
+      const next: DocumentVariables = {};
+      for (const [k, v] of Object.entries(state.variables)) {
+        next[k === oldKey ? trimmed : k] = v;
+      }
+      return {
+        ...pushHistory(state),
+        variables: next,
+      };
+    });
+  },
+
+  deleteVariable: (key) =>
+    set((state) => {
+      if (!Object.prototype.hasOwnProperty.call(state.variables, key)) return state;
+      const next = { ...state.variables };
+      delete next[key];
+      return {
+        ...pushHistory(state),
+        variables: next,
+      };
+    }),
+
+  setVariables: (variables) =>
+    set((state) => ({
+      ...pushHistory(state),
+      variables: { ...variables },
+    })),
+
+  setShowVariablePreview: (showVariablePreview) => set({ showVariablePreview }),
 
   addElement: (type, options) => {
     const state = get();
@@ -564,6 +624,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       isLandscape: template.isLandscape,
       pages: JSON.parse(JSON.stringify(template.pages)),
       elements: JSON.parse(JSON.stringify(template.elements)),
+      variables: template.variables ? { ...template.variables } : {},
       activePageId: template.pages[0]?.id ?? 'page-1',
       selectedElementIds: [],
     })),
@@ -576,6 +637,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       isLandscape: data.isLandscape ?? false,
       pages: data.pages,
       elements: data.elements,
+      variables: data.variables ? { ...data.variables } : {},
       activePageId: data.pages[0]?.id ?? 'page-1',
       selectedElementIds: [],
     })),
@@ -588,6 +650,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       isLandscape: false,
       pages: [{ id: 'page-1', name: 'ページ 1', backgroundColor: '#ffffff' }],
       elements: [],
+      variables: {},
       activePageId: 'page-1',
       selectedElementIds: [],
     })),
@@ -610,6 +673,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         isLandscape: previous.isLandscape,
         pages: previous.pages,
         elements: previous.elements,
+        variables: previous.variables ?? {},
         activePageId: nextActivePageId,
         selectedElementIds: [],
       };
@@ -633,6 +697,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         isLandscape: next.isLandscape,
         pages: next.pages,
         elements: next.elements,
+        variables: next.variables ?? {},
         activePageId: nextActivePageId,
         selectedElementIds: [],
       };
@@ -646,6 +711,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       isLandscape: s.isLandscape,
       pages: s.pages,
       elements: s.elements,
+      variables: s.variables,
       showMarginGuides: s.showMarginGuides,
       marginSize: s.marginSize,
       showGridBackground: s.showGridBackground,

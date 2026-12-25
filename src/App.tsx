@@ -28,6 +28,7 @@ export default function App() {
   const isLandscape = useDocumentStore((s) => s.isLandscape);
   const pages = useDocumentStore((s) => s.pages);
   const elements = useDocumentStore((s) => s.elements);
+  const variables = useDocumentStore((s) => s.variables);
   const selectedElementIds = useDocumentStore((s) => s.selectedElementIds);
   const activePageId = useDocumentStore((s) => s.activePageId);
   const zoom = useDocumentStore((s) => s.zoom);
@@ -163,6 +164,7 @@ export default function App() {
     isLandscape,
     pages,
     elements,
+    variables,
     showMarginGuides,
     marginSize,
     showGridBackground,
@@ -204,6 +206,7 @@ export default function App() {
       isLandscape: s.isLandscape,
       pages: JSON.parse(JSON.stringify(s.pages)),
       elements: JSON.parse(JSON.stringify(s.elements)),
+      variables: { ...s.variables },
     };
     setUserTemplates((prev) => {
       const updated = [...prev, newTemplate];
@@ -411,6 +414,7 @@ export default function App() {
                     element={el}
                     pageIndex={idx + 1}
                     totalPages={normalPages.length}
+                    pageName={page.name}
                     isPrint
                   />
                 </div>

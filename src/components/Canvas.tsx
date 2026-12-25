@@ -1112,6 +1112,7 @@ export const Canvas: React.FC<CanvasProps> = ({
                           element={el}
                           pageIndex={pageIndex}
                           totalPages={totalPages}
+                          pageName={page.name}
                           allElements={elements}
                         />
 

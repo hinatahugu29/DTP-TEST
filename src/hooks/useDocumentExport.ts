@@ -39,14 +39,16 @@ export function useDocumentExport() {
   }, []);
 
   const handleExportJSON = useCallback(async () => {
-    const { projectName, preset, isLandscape, pages, elements } = useDocumentStore.getState();
+    const { projectName, preset, isLandscape, pages, elements, variables } =
+      useDocumentStore.getState();
     const data = {
       projectName,
       preset,
       isLandscape,
       pages,
       elements,
-      version: '1.2.0',
+      variables,
+      version: '1.3.0',
     };
     const defaultName = `${projectName.toLowerCase().replace(/\s+/g, '_')}_project.dtp`;
 
@@ -82,6 +84,7 @@ export function useDocumentExport() {
             isLandscape: parsed.isLandscape ?? false,
             pages: parsed.pages,
             elements: parsed.elements,
+            variables: parsed.variables,
           });
           alert('プロジェクトのインポートに成功しました！');
         } else {

@@ -1,5 +1,5 @@
 import localforage from 'localforage';
-import { DTPElement, Page, PagePreset } from '../types';
+import { DocumentVariables, DTPElement, Page, PagePreset } from '../types';
 
 // Autosave moved from localStorage (~5MB, easily blown by base64 images) to
 // IndexedDB (localforage default driver), which comfortably holds hundreds of
@@ -50,6 +50,7 @@ export interface UserTemplate {
   isLandscape: boolean;
   pages: Page[];
   elements: DTPElement[];
+  variables?: DocumentVariables;
 }
 
 const USER_TEMPLATES_KEY = 'dtp_user_templates_v1';
