@@ -10,11 +10,25 @@ import {
   ShapeType,
   TextStyle,
 } from '../types';
-import { createDefaultElement } from '../registry/elementRegistry';
+import { createDefaultElement, ELEMENT_REGISTRY } from '../registry/elementRegistry';
 import { getPageDimensions } from '../utils/geometry';
 import { TEMPLATES } from '../utils/templates';
 import { UserTemplate } from '../utils/projectStorage';
 import { renameVariableTokens } from '../utils/variables';
+import {
+  cutThreadAfter,
+  detachFrame,
+  ElementChange,
+  extractForCopy,
+  getThreadOf,
+  linkFrames,
+  linkProblem,
+  relinkCopies,
+  removeElements,
+  repairThreads,
+  routeThreadChanges,
+  withThreadMembers,
+} from '../utils/threads';
 import { DEFAULT_PRINT_SETTINGS } from '../utils/printLayout';
 import {
   applyStyle,
@@ -78,6 +92,17 @@ const takeSnapshot = (state: HistorySnapshot): HistorySnapshot => ({
   textStyles: state.textStyles,
 });
 
+/** Apply edits, sending those made on linked text frames where they belong. */
+const applyChanges = (elements: DTPElement[], changes: ElementChange[]): DTPElement[] => {
+  const byId = new Map<string, Partial<DTPElement>>();
+  for (const { id, updates } of routeThreadChanges(elements, changes)) {
+    byId.set(id, { ...byId.get(id), ...updates });
+  }
+  return elements.map((el) => (byId.has(el.id) ? { ...el, ...byId.get(el.id) } : el));
+};
+
+const newElementId = () => `el-cloned-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
+
 /** Page to activate when a document is (re)loaded: master pages come last. */
 const firstPageId = (pages: Page[]): string =>
   (pages.find((p) => !p.isMaster) ?? pages[0])?.id ?? 'page-1';
@@ -94,6 +119,20 @@ export const nextPageNumber = (existingPages: Page[], pattern: RegExp): number =
   }, 0);
   return maxExisting + 1;
 };
+
+/** An empty frame shaped like `source`, to be linked after it. */
+const continuationOf = (source: DTPElement, pageId: string, x: number, y: number): DTPElement => ({
+  ...source,
+  id: `el-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
+  pageId,
+  x,
+  y,
+  text: '',
+  nextFrameId: undefined,
+  groupId: undefined,
+  locked: false,
+  visible: true,
+});
 
 // Burst grouping for rapid continuous edits (dragging, sliders, typing).
 let updateBurstActive = false;
@@ -128,6 +167,8 @@ export interface DocumentState {
   selectedElementIds: string[];
   activePageId: string;
   copiedElements: DTPElement[];
+  /** Text frame waiting for the user to pick where its text continues. */
+  linkingFromId: string | null;
   zoom: number;
   snapToGrid: boolean;
 
@@ -172,6 +213,14 @@ export interface DocumentState {
   redefineTextStyle: (styleId: string, elementId: string) => void;
   renameTextStyle: (styleId: string, name: string) => void;
   deleteTextStyle: (styleId: string) => void;
+
+  // Actions — Text threads. Those returning a string explain why they did nothing.
+  setLinkingFromId: (id: string | null) => void;
+  linkTextFrames: (fromId: string, toId: string) => string | null;
+  addLinkedFrame: (fromId: string, pageId: string, x: number, y: number) => string | null;
+  continueOnNextPage: (fromId: string) => void;
+  cutThread: (id: string) => void;
+  detachTextFrame: (id: string) => void;
 
   // Actions — Output
   setPrintSettings: (settings: Partial<PrintSettings>) => void;
@@ -256,6 +305,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
   selectedElementIds: [],
   activePageId: 'page-1',
   copiedElements: [],
+  linkingFromId: null,
   zoom: 0.85,
   snapToGrid: true,
 
@@ -274,7 +324,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       preset: data.preset || 'A4',
       isLandscape: data.isLandscape ?? false,
       pages: data.pages?.length ? data.pages : [{ id: 'page-1', name: 'ページ 1', backgroundColor: '#ffffff' }],
-      elements: data.elements || [],
+      elements: repairThreads(data.elements || []),
       variables: data.variables ? { ...data.variables } : {},
       textStyles: data.textStyles ?? DEFAULT_TEXT_STYLES,
       printSettings: { ...DEFAULT_PRINT_SETTINGS, ...data.printSettings },
@@ -375,13 +425,15 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     set((state) => {
       const style = state.textStyles.find((s) => s.id === styleId);
       if (styleId !== null && !style) return state;
-      const isTarget = (el: DTPElement) =>
-        elementIds.includes(el.id) && !el.locked && supportsTextStyle(el);
-      if (!state.elements.some(isTarget)) return state;
+      const chosen = state.elements.filter(
+        (el) => elementIds.includes(el.id) && !el.locked && supportsTextStyle(el),
+      );
+      if (chosen.length === 0) return state;
+      const targets = withThreadMembers(state.elements, chosen.map((el) => el.id));
       return {
         ...pushHistory(state),
         elements: state.elements.map((el) => {
-          if (!isTarget(el)) return el;
+          if (!targets.has(el.id)) return el;
           return style ? applyStyle(el, style) : { ...el, styleId: undefined };
         }),
       };
@@ -393,10 +445,11 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       const trimmed = name.trim();
       if (!source || !trimmed) return state;
       const id = `style-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+      const targets = withThreadMembers(state.elements, [elementId]);
       return {
         ...pushHistory(state),
         textStyles: [...state.textStyles, { id, name: trimmed, props: captureStyleProps(source) }],
-        elements: state.elements.map((el) => (el.id === elementId ? { ...el, styleId: id } : el)),
+        elements: state.elements.map((el) => (targets.has(el.id) ? { ...el, styleId: id } : el)),
       };
     }),
 
@@ -440,6 +493,82 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       ),
     })),
 
+  setLinkingFromId: (linkingFromId) => set({ linkingFromId }),
+
+  linkTextFrames: (fromId, toId) => {
+    const { elements, pages } = get();
+    const problem = linkProblem(elements, pages, fromId, toId);
+    if (problem) return problem;
+    set((state) => ({
+      ...pushHistory(state),
+      elements: linkFrames(state.elements, fromId, toId, ELEMENT_REGISTRY.text.defaultText),
+      linkingFromId: null,
+      selectedElementIds: [toId],
+    }));
+    return null;
+  },
+
+  addLinkedFrame: (fromId, pageId, x, y) => {
+    const { elements, pages } = get();
+    const source = elements.find((el) => el.id === fromId);
+    if (!source) return 'つなぐ元の枠が見つかりません。';
+    const frame = continuationOf(source, pageId, x, y);
+    const extended = [...elements, frame];
+    const problem = linkProblem(extended, pages, fromId, frame.id);
+    if (problem) return problem;
+    set((state) => ({
+      ...pushHistory(state),
+      elements: linkFrames(extended, fromId, frame.id),
+      linkingFromId: null,
+      selectedElementIds: [frame.id],
+      activePageId: pageId,
+    }));
+    return null;
+  },
+
+  continueOnNextPage: (fromId) =>
+    set((state) => {
+      const source = state.elements.find((el) => el.id === fromId);
+      const normalPages = state.pages.filter((p) => !p.isMaster);
+      const index = normalPages.findIndex((p) => p.id === source?.pageId);
+      if (!source || index === -1 || source.nextFrameId) return state;
+
+      let page = normalPages[index + 1];
+      let pages = state.pages;
+      if (!page) {
+        page = {
+          id: `page-${Date.now()}`,
+          name: `ページ ${nextPageNumber(normalPages, /^ページ (\d+)$/)}`,
+          backgroundColor: normalPages[index].backgroundColor,
+          isMaster: false,
+        };
+        pages = [...pages, page];
+      }
+      const frame = continuationOf(source, page.id, source.x, source.y);
+      return {
+        ...pushHistory(state),
+        pages,
+        elements: linkFrames([...state.elements, frame], fromId, frame.id),
+        linkingFromId: null,
+        selectedElementIds: [frame.id],
+        activePageId: page.id,
+      };
+    }),
+
+  cutThread: (id) =>
+    set((state) =>
+      state.elements.some((el) => el.id === id && el.nextFrameId)
+        ? { ...pushHistory(state), elements: cutThreadAfter(state.elements, id) }
+        : state,
+    ),
+
+  detachTextFrame: (id) =>
+    set((state) =>
+      getThreadOf(state.elements, id).length > 1
+        ? { ...pushHistory(state), elements: detachFrame(state.elements, id) }
+        : state,
+    ),
+
   setPrintSettings: (settings) =>
     set((state) => ({ printSettings: { ...state.printSettings, ...settings } })),
 
@@ -479,18 +608,15 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
   updateElement: (id, updates) =>
     set((state) => ({
       ...beginBurstHistory(state),
-      elements: state.elements.map((el) => (el.id === id ? { ...el, ...updates } : el)),
+      elements: applyChanges(state.elements, [{ id, updates }]),
     })),
 
   updateElements: (changes) => {
     if (changes.length === 0) return;
-    set((state) => {
-      const byId = new Map(changes.map((c) => [c.id, c.updates]));
-      return {
-        ...beginBurstHistory(state),
-        elements: state.elements.map((el) => (byId.has(el.id) ? { ...el, ...byId.get(el.id) } : el)),
-      };
-    });
+    set((state) => ({
+      ...beginBurstHistory(state),
+      elements: applyChanges(state.elements, changes),
+    }));
   },
 
   deleteElements: (ids) =>
@@ -502,7 +628,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       if (doomed.size === 0) return state;
       return {
         ...pushHistory(state),
-        elements: state.elements.filter((el) => !doomed.has(el.id)),
+        elements: removeElements(state.elements, doomed),
         selectedElementIds: state.selectedElementIds.filter((id) => !doomed.has(id)),
       };
     }),
@@ -576,7 +702,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 
   copySelected: () =>
     set((state) => {
-      const sources = state.elements.filter((el) => state.selectedElementIds.includes(el.id));
+      const sources = extractForCopy(state.elements, state.selectedElementIds);
       return sources.length > 0 ? { copiedElements: sources } : state;
     }),
 
@@ -594,7 +720,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       }
 
       const groupIdMap = new Map<string, string>();
-      const pastedElements: DTPElement[] = state.copiedElements.map((copied) => {
+      const newIds = new Map(state.copiedElements.map((el) => [el.id, newElementId()]));
+      const pastedElements = relinkCopies(state.copiedElements.map((copied) => {
         let newGroupId: string | undefined;
         if (copied.groupId) {
           if (!groupIdMap.has(copied.groupId)) {
@@ -604,13 +731,13 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         }
         return {
           ...copied,
-          id: `el-cloned-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+          id: newIds.get(copied.id)!,
           pageId: state.activePageId,
           groupId: newGroupId,
           x: copied.x + offset,
           y: copied.y + offset,
         };
-      });
+      }), newIds);
 
       return {
         ...pushHistory(state),
@@ -622,11 +749,12 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
   duplicateSelected: () =>
     set((state) => {
       if (state.selectedElementIds.length === 0) return state;
-      const sources = state.elements.filter((el) => state.selectedElementIds.includes(el.id));
+      const sources = extractForCopy(state.elements, state.selectedElementIds);
+      const newIds = new Map(sources.map((el) => [el.id, newElementId()]));
       const dupGroupIdMap = new Map<string, string>();
       const dupOffset = state.snapToGrid ? 30 : 20;
 
-      const duplicated: DTPElement[] = sources.map((src) => {
+      const duplicated = relinkCopies(sources.map((src) => {
         let newGroupId: string | undefined;
         if (src.groupId) {
           if (!dupGroupIdMap.has(src.groupId)) {
@@ -636,12 +764,12 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         }
         return {
           ...src,
-          id: `el-cloned-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+          id: newIds.get(src.id)!,
           groupId: newGroupId,
           x: src.x + dupOffset,
           y: src.y + dupOffset,
         };
-      });
+      }), newIds);
 
       return {
         ...pushHistory(state),
@@ -697,7 +825,10 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       // At least one normal page must remain; a document of only master pages
       // has nothing to print or export.
       if (!newPages.some((p) => !p.isMaster)) return state;
-      const newElements = state.elements.filter((el) => el.pageId !== pageId);
+      const newElements = removeElements(
+        state.elements,
+        new Set(state.elements.filter((el) => el.pageId === pageId).map((el) => el.id)),
+      );
       return {
         ...pushHistory(state),
         pages: newPages,
@@ -719,9 +850,13 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         name: `${sourcePage.name} (コピー)`,
       };
 
-      const pageElements = state.elements.filter((el) => el.pageId === pageId);
+      const pageElements = extractForCopy(
+        state.elements,
+        state.elements.filter((el) => el.pageId === pageId).map((el) => el.id),
+      );
+      const newIds = new Map(pageElements.map((el) => [el.id, newElementId()]));
       const groupIdMap = new Map<string, string>();
-      const clonedElements: DTPElement[] = pageElements.map((el) => {
+      const clonedElements = relinkCopies(pageElements.map((el) => {
         let newGroupId: string | undefined;
         if (el.groupId) {
           if (!groupIdMap.has(el.groupId)) {
@@ -731,11 +866,11 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         }
         return {
           ...el,
-          id: `el-cloned-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+          id: newIds.get(el.id)!,
           pageId: newPageId,
           groupId: newGroupId,
         };
-      });
+      }), newIds);
 
       const pageIndex = state.pages.findIndex((p) => p.id === pageId);
       const newPages = [...state.pages];

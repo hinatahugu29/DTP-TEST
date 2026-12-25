@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { 
   Plus, 
   Type, 
@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { ElementType, ShapeType, DTPElement, Page } from '../types';
 import { TEMPLATES } from '../utils/templates';
+import { getThreads } from '../utils/threads';
 import { UserTemplate } from '../utils/projectStorage';
 
 interface SidebarProps {
@@ -104,7 +105,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
   };
 
+  const threadPlaces = useMemo(
+    () => new Map(getThreads(elements).flatMap((t) => t.map((el, i) => [el.id, i] as const))),
+    [elements],
+  );
+
   const getElementLabel = (el: DTPElement) => {
+    const place = threadPlaces.get(el.id);
+    if (place) return `連結した枠 (${place + 1}番目)`;
     if (el.text && el.text.trim()) {
       const stripped = el.text.replace(/<[^>]*>/g, '').trim();
       const previewText = stripped.length > 18 ? stripped.substring(0, 18) + '...' : stripped;

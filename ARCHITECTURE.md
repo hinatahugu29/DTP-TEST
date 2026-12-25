@@ -130,6 +130,15 @@ dtp-web-designer/
 
 ### 6.3 要素タイプ別レンダリング（`ElementContent.tsx` ほか）
 - **text**: 通常のテキストボックス。縦書き（2桁数字は縦中横）に対応
+- **テキストの連結**: 1つの文章を複数の text 要素に流す
+  - 先頭の枠が全文を持ち、`nextFrameId` で次の枠を指す（`utils/threads.ts`）。文章の編集は先頭の枠、
+    文字の書式は全枠に反映される（`routeThreadChanges`）。枠の削除・複製・貼り付けでも
+    文章が消えないよう、必ず `removeElements` / `extractForCopy` を通す
+  - 分割は `utils/threadLayout.ts`。変数は枠ごとに展開し、`{{page}}` はその枠のページになる
+  - 枠に入る量は `utils/textBox.ts` が非表示DOMで実測する。描画と計測で `textBodyStyle` を
+    共有しているので、text 要素の書式を増やすときはここに足す
+  - マスターページと通常ページの枠はつなげない。非表示の枠は飛ばして流す
+  - 最後の枠からあふれると、画面に表示し、書き出し前にも確認する
 - **ルビ**: text / markdown で `｜漢字《かんじ》`（`｜` は全角必須）
 - **markdown**: 独自軽量パーサー（`LightweightMarkdown.tsx`）でHTML変換。見出し・
   リスト・テーブル（インライン書式付き）・強調などをサポート

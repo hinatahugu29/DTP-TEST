@@ -54,8 +54,7 @@ export function useGlobalShortcuts(onToggleFullscreen: () => void, onPrint: () =
       if (state.selectedElementIds.length === 0) return;
       e.preventDefault();
       state.copySelected();
-      const selected = state.elements.filter((el) => state.selectedElementIds.includes(el.id));
-      const text = selected.map((el) => el.text).filter(Boolean).join('\n\n');
+      const text = useDocumentStore.getState().copiedElements.map((el) => el.text).filter(Boolean).join('\n\n');
       e.clipboardData.setData('text/plain', text || 'DTP Web Designer');
     };
 

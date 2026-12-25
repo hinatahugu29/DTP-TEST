@@ -1,8 +1,9 @@
 import React from 'react';
 import DOMPurify from 'dompurify';
 import { DocumentVariables, DTPElement } from '../types';
-import { renderShape, getFontFamilyStyle, getFontWeightStyle } from '../utils/renderShape';
-import { computeWrapFloats } from '../utils/textWrap';
+import { renderShape, getFontFamilyStyle } from '../utils/renderShape';
+import { floatStyle, getTextFloats, isVerticalText, textBodyStyle } from '../utils/textBox';
+import { ThreadSlice } from '../utils/threadLayout';
 import { resolveVariables } from '../utils/variables';
 import { useDocumentStore } from '../store/useDocumentStore';
 import { KatexElement } from './KatexElement';
@@ -23,6 +24,8 @@ interface ElementContentProps {
   recordVariables?: DocumentVariables;
   /** All elements, used to compute text-wrap floats around images/shapes. */
   allElements?: DTPElement[];
+  /** What to show when the element is one of several linked text frames. */
+  slice?: ThreadSlice;
   /** When true, render for the print/export container (no editor placeholders). */
   isPrint?: boolean;
 }
@@ -44,19 +47,39 @@ const boxShadowValue = (shadow: DTPElement['boxShadow']): string => {
 
 // Invisible floats that push wrapped text around overlapping images/shapes.
 // Rendered in the print/export deck too, so line breaks match the editor.
-const renderWrapFloats = (el: DTPElement, allElements: DTPElement[]) =>
-  computeWrapFloats(el, allElements).map(({ side, width, height, shape }) => (
-    <div
-      key={`wrap-${side}`}
-      style={{
-        float: side,
-        width: `${width}px`,
-        height: `${height}px`,
-        shapeOutside: shape,
-        pointerEvents: 'none',
-      }}
-    />
+const renderWrapFloats = (el: DTPElement, allElements?: DTPElement[]) =>
+  getTextFloats(el, allElements).map((float) => (
+    <div key={`wrap-${float.side}`} style={floatStyle(float)} />
   ));
+
+/** One frame's share of a text running through several frames. */
+const ThreadedText: React.FC<{ element: DTPElement; slice: ThreadSlice; isPrint: boolean }> = ({
+  element,
+  slice,
+  isPrint,
+}) => {
+  const vertical = isVerticalText(element);
+  if (slice.text === '' && !isPrint) {
+    return (
+      <span style={{ opacity: 0.4 }}>
+        {slice.index === 0 ? 'テキストを入力...' : '（文章はこの枠まで届いていません）'}
+      </span>
+    );
+  }
+  if (!slice.splitsParagraph || element.textAlign !== 'justify') {
+    return <TextContent text={slice.text} vertical={vertical} />;
+  }
+  // The last line here isn't the end of its paragraph, so it is justified too.
+  const start = slice.text.lastIndexOf('\n') + 1;
+  return (
+    <>
+      <TextContent text={slice.text.slice(0, start)} vertical={vertical} />
+      <div style={{ textAlignLast: 'justify' }}>
+        <TextContent text={slice.text.slice(start)} vertical={vertical} />
+      </div>
+    </>
+  );
+};
 
 /**
  * Renders the inner content box of a single element (padding/background/border/
@@ -74,6 +97,7 @@ export const ElementContent: React.FC<ElementContentProps> = ({
   pageName,
   recordVariables,
   allElements,
+  slice,
   isPrint = false,
 }) => {
   const projectName = useDocumentStore((s) => s.projectName);
@@ -101,9 +125,7 @@ export const ElementContent: React.FC<ElementContentProps> = ({
         }
       : undefined;
 
-  const vertical = el.type === 'text' && el.writingMode === 'vertical';
-  // Floats only land where the images are in a single horizontal column that
-  // starts at the top of the box.
+  const vertical = isVerticalText(el);
   const showFloats =
     el.textWrapEnabled && allElements && !vertical && (el.columnCount ?? 1) === 1;
 
@@ -119,6 +141,7 @@ export const ElementContent: React.FC<ElementContentProps> = ({
   return (
     <div
       className="w-full h-full relative overflow-hidden"
+      data-thread-overflow={slice?.overflow || undefined}
       style={{
         display: 'flex',
         justifyContent,
@@ -140,25 +163,17 @@ export const ElementContent: React.FC<ElementContentProps> = ({
         <div
           className={`w-full select-none select-text outline-none whitespace-pre-wrap leading-normal ${vertical ? 'h-full' : ''}`}
           data-vertical-text={vertical || undefined}
-          style={{
-            writingMode: vertical ? 'vertical-rl' : undefined,
-            fontSize: `${el.fontSize || 14}px`,
-            fontWeight: getFontWeightStyle(el.fontWeight),
-            fontStyle: el.fontStyle || 'normal',
-            textAlign: el.textAlign || 'left',
-            color: el.color || '#000000',
-            lineHeight: el.lineHeight || 1.4,
-            letterSpacing: el.letterSpacing ? `${el.letterSpacing}px` : 'normal',
-            fontFamily: getFontFamilyStyle(el.fontFamily),
-            columnCount: el.columnCount || 1,
-            columnGap: el.columnCount && el.columnCount > 1 ? '16px' : 'normal',
-          }}
+          style={textBodyStyle(el, !!slice)}
         >
-          {showFloats && renderWrapFloats(el, allElements!)}
-          <TextContent
-            text={resolveText(el.text || (isPrint ? '' : 'テキストを入力...'))}
-            vertical={vertical}
-          />
+          {renderWrapFloats(el, allElements)}
+          {slice ? (
+            <ThreadedText element={el} slice={slice} isPrint={isPrint} />
+          ) : (
+            <TextContent
+              text={resolveText(el.text || (isPrint ? '' : 'テキストを入力...'))}
+              vertical={vertical}
+            />
+          )}
         </div>
       )}
 
@@ -175,7 +190,7 @@ export const ElementContent: React.FC<ElementContentProps> = ({
             columnGap: el.columnCount && el.columnCount > 1 ? '16px' : 'normal',
           }}
         >
-          {showFloats && renderWrapFloats(el, allElements!)}
+          {renderWrapFloats(el, allElements)}
           <LightweightMarkdown
             content={resolveText(el.text || '')}
             codeColor={el.codeColor}
