@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DTPElement, Page } from '../../types';
+import { completeLine } from '../textBox';
 import { flowText, layoutThreads, sliceKey } from '../threadLayout';
 import {
   cutThreadAfter,
@@ -53,6 +54,20 @@ describe('flowText', () => {
     const { parts, rest } = flowText('{{名}}様', [holds(3, () => 'ABCDE'), holds(9, () => 'WRONG')]);
     expect(parts.map((p) => p.text)).toEqual(['ABC', 'DE様']);
     expect(rest).toBe('');
+  });
+
+  it('drops the space a line is broken at from both frames', () => {
+    const text = 'over 12 lazy dogs';
+    const cut = completeLine(text, 7);
+    expect(cut).toBe(8);
+    const { parts } = flowText(text, [holds(cut), holds(99)]);
+    expect(parts.map((p) => p.text)).toEqual(['over 12', 'lazy dogs']);
+  });
+
+  it('keeps a line break with the line it ends, but not an indent or blank line', () => {
+    expect(completeLine('あい \nう', 2)).toBe(4);
+    expect(completeLine('あい\n  う', 3)).toBe(3);
+    expect(completeLine('あい\n\nう', 3)).toBe(3);
   });
 
   it('passes the text on when a frame is too small for any of it', () => {
