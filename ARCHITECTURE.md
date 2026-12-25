@@ -185,6 +185,13 @@ dtp-web-designer/
 `npm run tauri dev` / `npm run tauri build` でネイティブウィンドウ実行・EXE/MSIインストーラー
 生成が可能。Vite側は開発サーバーのポート固定（3000, `strictPort`）でTauriとの連携を保証。
 
+`npm run tauri` は `scripts/tauri.mjs` を経由し、`build` のときだけ次の処理を加える。
+公開用のインストーラーは、`npx tauri build` ではなく必ず `npm run tauri build` で作る。
+- 依存パッケージとフォントのライセンス文を集め（`scripts/notices.mjs`）、`THIRD-PARTY-NOTICES.txt` として
+  `LICENSE.txt` とともに同梱する。ライセンス文を用意できない部品があればビルドを止める
+- 実行ファイルに埋め込まれるソースのパスを置き換え、ビルドした人のフォルダ名を残さない。
+  ビルド後に調べ、ホームフォルダのパスが残っていればエラーにする
+
 ## 7. ビルド・実行コマンド
 
 ```bash
