@@ -1,6 +1,7 @@
 import React, { useCallback, useRef, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { DTPElement, Page, PageDimensions, PRESETS, PagePreset } from '../types';
 import { ElementContent } from './ElementContent';
+import { useSmoothZoom } from '../hooks/useSmoothZoom';
 import { useThreadSlices } from '../hooks/useThreadSlices';
 import { useDocumentStore } from '../store/useDocumentStore';
 import { getRenderElementsForPage } from '../utils/masterPages';
@@ -14,6 +15,7 @@ import {
   snapResizedEdges,
 } from '../utils/geometry';
 import { DRAG_THRESHOLD, ignoreLinks, LEFT_HELD, MIDDLE_HELD } from '../utils/mouse';
+import { zoomByWheel } from '../utils/zoom';
 import { Guide, nearestLine, snapLines, snapMove } from '../utils/snapping';
 import { Move, RotateCcw, Lock } from 'lucide-react';
 
@@ -109,7 +111,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   setSelectedElementIds,
   activePageId,
   setActivePageId: onActivePageChange,
-  zoom,
+  zoom: targetZoom,
   setZoom,
   snapToGrid,
   onUpdateElement,
@@ -140,6 +142,15 @@ export const Canvas: React.FC<CanvasProps> = ({
   const canvasViewportRef = useRef<HTMLDivElement>(null);
   const pageAreaRef = useRef<HTMLDivElement>(null);
 
+  // The level being drawn; it eases towards the requested one.
+  const { zoom, zoomAt, settle } = useSmoothZoom(targetZoom, setZoom, canvasViewportRef);
+
+  // Kept between renders so that zooming doesn't redraw the elements' contents.
+  const renderElements = useMemo(
+    () => new Map(pages.map((page) => [page.id, getRenderElementsForPage(page, pages, elements)])),
+    [pages, elements],
+  );
+
   // Remembers the page this component itself activated (by click or scroll), so
   // the effect further down can tell those apart from changes made elsewhere
   // (page list, "add page", undo) — only the latter should scroll the canvas.
@@ -162,15 +173,7 @@ export const Canvas: React.FC<CanvasProps> = ({
         e.preventDefault();
         // Dragging measures against the zoom level, so it can't change midway.
         if (e.buttons & LEFT_HELD) return;
-        const delta = -e.deltaY;
-        const zoomFactor = 0.05;
-
-        setZoom((prevZoom) => {
-          let newZoom = prevZoom + (delta > 0 ? zoomFactor : -zoomFactor);
-          // clamp between 20% and 250% (same as Toolbar limits)
-          newZoom = Math.max(0.2, Math.min(2.5, newZoom));
-          return Math.round(newZoom * 100) / 100;
-        });
+        zoomAt(e.clientX, e.clientY, (level) => zoomByWheel(level, e.deltaY, e.deltaMode));
       } else if (e.shiftKey) {
         e.preventDefault();
         const scrollAmount = e.deltaY || e.deltaX;
@@ -182,7 +185,7 @@ export const Canvas: React.FC<CanvasProps> = ({
     return () => {
       viewport.removeEventListener('wheel', handleWheel);
     };
-  }, [setZoom]);
+  }, [zoomAt]);
 
   // Canvas panning. Above ~150% zoom the page no longer fits the viewport and
   // scrollbars alone are awkward, so support the two conventional gestures:
@@ -381,8 +384,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   const bleedPx = Math.round(bleedMm * mmToPx);
 
   // Where the active page's top-left corner sits along each ruler, so that the
-  // rulers' 0 is the page origin. Uses layout offsets rather than bounding
-  // rects, which would be off while the zoom transition is still running.
+  // rulers' 0 is the page origin.
   const [rulerOrigin, setRulerOrigin] = useState({ x: 0, y: 0 });
   useLayoutEffect(() => {
     const area = pageAreaRef.current;
@@ -417,9 +419,6 @@ export const Canvas: React.FC<CanvasProps> = ({
     if (e.button !== 0 || isSpaceHeld || panStateRef.current || e.target !== e.currentTarget) return;
 
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    // Scale comes from the rendered rect, not the `zoom` prop: the page has a
-    // 300ms transform transition, so mid-animation the two disagree and a
-    // marquee started right after a zoom step would land off-target.
     const scale = rect.width / pageW || zoom;
     const x = (e.clientX - rect.left) / scale;
     const y = (e.clientY - rect.top) / scale;
@@ -988,7 +987,8 @@ export const Canvas: React.FC<CanvasProps> = ({
 
   return (
     <div 
-      className={`flex-1 overflow-auto bg-slate-950 flex flex-col relative select-none ${
+      // overflow-anchor: the browser's own scroll correction would fight the zoom.
+      className={`flex-1 overflow-auto [overflow-anchor:none] bg-slate-950 flex flex-col relative select-none ${
         isSpaceHeld
           ? 'cursor-grab [&_*]:cursor-grab'
           : linkSource
@@ -997,6 +997,7 @@ export const Canvas: React.FC<CanvasProps> = ({
       }`}
       id="dtp-canvas-viewport"
       ref={canvasViewportRef}
+      onMouseDownCapture={settle}
       onMouseDown={handleCanvasMouseDown}
       onClickCapture={ignoreLinks}
     >
@@ -1021,9 +1022,10 @@ export const Canvas: React.FC<CanvasProps> = ({
       )}
 
       {/* Visual Workspace Rulers */}
-      <div className="flex sticky top-0 left-0 z-20 bg-slate-900 border-b border-slate-800 text-slate-500 text-[9px] font-mono h-5 dtp-no-print">
+      {/* As wide as the page area, so that it scrolls sideways along with it. */}
+      <div className="flex sticky top-0 w-max min-w-full shrink-0 z-20 bg-slate-900 border-b border-slate-800 text-slate-500 text-[9px] font-mono h-5 dtp-no-print">
         {/* Intersection block */}
-        <div className="w-5 h-5 bg-slate-950 border-r border-slate-800 shrink-0 select-none flex items-center justify-center text-[8px] text-slate-600 font-bold">mm</div>
+        <div className="sticky left-0 z-10 w-5 h-5 bg-slate-950 border-r border-slate-800 shrink-0 select-none flex items-center justify-center text-[8px] text-slate-600 font-bold">mm</div>
         {/* X Ruler */}
         <div className="flex-1 relative h-full overflow-hidden" style={{ minWidth: `calc(${pageW * zoom}px + 8rem)` }}>
           <div className="absolute inset-0 bg-slate-900/40">
@@ -1033,8 +1035,8 @@ export const Canvas: React.FC<CanvasProps> = ({
       </div>
 
       <div className="flex flex-1 relative" style={{ minHeight: 'calc(100% - 20px)' }}>
-        {/* Y Ruler */}
-        <div className="w-5 bg-slate-900 border-r border-slate-800 shrink-0 sticky left-0 z-10 overflow-hidden dtp-no-print">
+        {/* Y Ruler: above the active page (z-10), which slides under it when zoomed in */}
+        <div className="w-5 bg-slate-900 border-r border-slate-800 shrink-0 sticky left-0 z-[15] overflow-hidden dtp-no-print">
           <div className="absolute inset-0 bg-slate-900/40">
             {renderRulerTicks('y')}
           </div>
@@ -1091,7 +1093,7 @@ export const Canvas: React.FC<CanvasProps> = ({
                 // below it in this scroll view — looking like it belongs to
                 // the next page, then "disappearing" once that page becomes
                 // active and shows its own (actually empty) content instead.
-                className={`dtp-editor-page relative bg-white shadow-2xl transition-all duration-300 transform shrink-0 select-none overflow-hidden ${
+                className={`dtp-editor-page relative bg-white shadow-2xl transition-shadow duration-300 shrink-0 select-none overflow-hidden ${
                   isPageActive 
                     ? 'ring-2 ring-indigo-500 shadow-indigo-950/20 z-10' 
                     : 'ring-1 ring-slate-800 hover:ring-slate-700'
@@ -1159,7 +1161,7 @@ export const Canvas: React.FC<CanvasProps> = ({
 
                  {/* Elements loop on this page */}
                 {(() => {
-                  const pageElements = getRenderElementsForPage(page, pages, elements);
+                  const pageElements = renderElements.get(page.id) ?? [];
                   const normalPages = pages.filter(p => !p.isMaster);
                   const pageIndex = normalPages.findIndex(p => p.id === page.id) + 1;
                   const totalPages = normalPages.length;

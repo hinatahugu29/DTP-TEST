@@ -90,7 +90,9 @@ const ThreadedText: React.FC<{ element: DTPElement; slice: ThreadSlice; isPrint:
  * Callers own the outer absolutely-positioned wrapper (left/top/width/height/
  * rotation/opacity) and any selection chrome.
  */
-export const ElementContent: React.FC<ElementContentProps> = ({
+// Memoized: zooming and dragging redraw the canvas on every frame, and laying
+// out Markdown, formulas and diagrams again each time would drop frames.
+export const ElementContent = React.memo<ElementContentProps>(({
   element: el,
   pageIndex,
   totalPages,
@@ -295,4 +297,4 @@ export const ElementContent: React.FC<ElementContentProps> = ({
       )}
     </div>
   );
-};
+});
