@@ -5,6 +5,7 @@ import { renderShape, getFontFamilyStyle } from '../utils/renderShape';
 import { resolveVariables } from '../utils/variables';
 import { useDocumentStore } from '../store/useDocumentStore';
 import { KatexElement } from './KatexElement';
+import { TypstElement } from './TypstElement';
 import { MermaidElement } from './MermaidElement';
 import { LightweightMarkdown } from './LightweightMarkdown';
 
@@ -207,6 +208,19 @@ export const ElementContent: React.FC<ElementContentProps> = ({
       {el.type === 'latex' && (
         <div style={{ color: el.color || '#000000', maxWidth: '100%', fontSize: `${el.fontSize || 13}px` }}>
           <KatexElement formula={resolveText(el.text || '')} />
+        </div>
+      )}
+
+      {/* 3b. TYPST (Rust-native Typst -> vector SVG) */}
+      {el.type === 'typst' && (
+        <div className="w-full">
+          <TypstElement
+            source={resolveText(el.text || '')}
+            widthPx={Math.max(40, el.width - (el.padding || 0) * 2)}
+            fontSizePx={el.fontSize || 13}
+            color={el.color || '#1e293b'}
+            isPrint={isPrint}
+          />
         </div>
       )}
 

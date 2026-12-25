@@ -3,7 +3,7 @@ import { createDefaultElement, ELEMENT_REGISTRY } from '../elementRegistry';
 import { ElementType } from '../../types';
 
 describe('elementRegistry', () => {
-  const allTypes: ElementType[] = ['text', 'markdown', 'latex', 'html', 'image', 'shape', 'mermaid'];
+  const allTypes: ElementType[] = ['text', 'markdown', 'latex', 'typst', 'html', 'image', 'shape', 'mermaid'];
 
   it('defines metadata for every ElementType', () => {
     for (const type of allTypes) {

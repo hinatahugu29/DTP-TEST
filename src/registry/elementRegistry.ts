@@ -70,6 +70,21 @@ export const ELEMENT_REGISTRY: Record<ElementType, ElementTypeMetadata> = {
     supportsBoxAlignment: true,
     centerContentByDefault: true,
   },
+  typst: {
+    type: 'typst',
+    label: 'Typst 組版',
+    defaultWidth: 340,
+    defaultHeight: 200,
+    defaultText:
+      '= Typst 組版ブロック\n\n数式も表もベクター品質で高速描画：\n\n$ sum_(k=1)^n k = (n(n+1)) / 2 $\n\n#table(\n  columns: (1fr, 1fr),\n  stroke: 0.5pt + luma(180),\n  [*項目*], [*値*],\n  [ページ], [{{page}} / {{pages}}],\n  [日付], [{{date}}],\n)',
+    defaultFontSize: 13,
+    defaultPadding: 8,
+    defaultBorderRadius: 4,
+    supportsTypography: false,
+    supportsVariables: true,
+    supportsBoxAlignment: true,
+    centerContentByDefault: false,
+  },
   html: {
     type: 'html',
     label: 'カスタム HTML',

@@ -22,7 +22,8 @@ import {
   Files,
   Workflow,
   Save,
-  Star
+  Star,
+  FileCode2
 } from 'lucide-react';
 import { ElementType, ShapeType, DTPElement, Page } from '../types';
 import { TEMPLATES } from '../utils/templates';
@@ -92,6 +93,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       case 'text': return <Type size={14} className="text-amber-400" />;
       case 'markdown': return <FileText size={14} className="text-emerald-400" />;
       case 'latex': return <Sigma size={14} className="text-sky-400" />;
+      case 'typst': return <FileCode2 size={14} className="text-cyan-400" />;
       case 'html': return <Code size={14} className="text-pink-400" />;
       case 'image': return <Image size={14} className="text-blue-400" />;
       case 'shape':
@@ -111,6 +113,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       case 'text': return 'テキストブロック';
       case 'markdown': return 'Markdownブロック';
       case 'latex': return 'LaTeX数式';
+      case 'typst': return 'Typst組版';
       case 'html': return 'カスタムHTML';
       case 'image': return '画像';
       case 'shape': return `図形 (${el.shapeType})`;
@@ -259,6 +262,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <div className="text-left">
                     <span className="text-xs font-semibold text-slate-200 block">Mermaid図・チャート</span>
                     <span className="text-[9px] text-slate-500">フローチャート、シーケンス、ガント図等を瞬時に生成</span>
+                  </div>
+                </div>
+              </button>
+
+              {/* Typst Typesetting Block */}
+              <button
+                onClick={() => onAddElement('typst')}
+                className="flex flex-col items-center justify-center gap-2 p-3 bg-[#222]/30 hover:bg-[#222]/80 border border-[#2A2A2A] hover:border-cyan-500/50 rounded-lg group transition text-center col-span-2 cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="bg-cyan-500/10 group-hover:bg-cyan-500/20 text-cyan-400 p-2 rounded-md transition">
+                    <FileCode2 size={18} />
+                  </div>
+                  <div className="text-left">
+                    <span className="text-xs font-semibold text-slate-200 block">Typst 組版 (ベクターSVG)</span>
+                    <span className="text-[9px] text-slate-500">高度な数式・表・段組を Rust 内蔵エンジンで高速組版</span>
                   </div>
                 </div>
               </button>

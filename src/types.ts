@@ -1,4 +1,4 @@
-export type ElementType = 'text' | 'markdown' | 'latex' | 'html' | 'image' | 'shape' | 'mermaid';
+export type ElementType = 'text' | 'markdown' | 'latex' | 'typst' | 'html' | 'image' | 'shape' | 'mermaid';
 
 export type ShapeType = 'rectangle' | 'circle' | 'triangle' | 'line' | 'arrow' | 'star';
 

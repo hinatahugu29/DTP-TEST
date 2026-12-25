@@ -37,6 +37,25 @@ const FONT_OPTIONS = [
   { value: '"MS Mincho", "ＭＳ 明朝", serif', label: 'MS 明朝 (MS Mincho)' },
 ];
 
+const TYPST_PRESETS = [
+  {
+    label: '📐 数式・定理枠',
+    code: '#rect(fill: rgb("#f8fafc"), stroke: 0.75pt + rgb("#cbd5e1"), radius: 4pt, inset: 8pt)[\n  *定理 (ガウス積分)*\n  $ integral_(-infinity)^infinity e^(-x^2) dif x = sqrt(pi) $\n]',
+  },
+  {
+    label: '📊 高機能テーブル',
+    code: '#table(\n  columns: (auto, 1fr, auto),\n  inset: 6pt,\n  stroke: 0.5pt + luma(180),\n  fill: (_, y) => if y == 0 { rgb("#e2e8f0") },\n  [*No*], [*項目*], [*値*],\n  [1], [ドキュメント], [{{projectName}}],\n  [2], [日付], [{{dateJP}}],\n)',
+  },
+  {
+    label: '📰 2段組レイアウト',
+    code: '#columns(2, gutter: 12pt)[\n  = セクション見出し\n  Typst のネイティブ段組エンジンにより、日本語本文も美しく自動折り返しされます。\n  #colbreak()\n  == 右カラム\n  - 箇条書き項目 A\n  - 箇条書き項目 B\n]',
+  },
+  {
+    label: '🏷️ 注意・コールアウト',
+    code: '#block(fill: rgb("#eff6ff"), stroke: (left: 3pt + rgb("#3b82f6")), inset: 8pt, width: 100%)[\n  *ポイント*\n\n  変数はそのまま `{{page}}` / `{{pages}}` やカスタム変数と組み合わせて使えます。\n]',
+  },
+];
+
 const MERMAID_PRESETS = [
   {
     label: '📁 フローチャート',
@@ -143,13 +162,15 @@ export const ContentAndTypographySection: React.FC<ContentAndTypographySectionPr
             <span className="text-[10px] uppercase font-bold text-slate-500">
               {element.type === 'latex'
                 ? '数式コード (LaTeX Code)'
-                : element.type === 'markdown'
-                  ? 'Markdown入力'
-                  : element.type === 'html'
-                    ? 'カスタムHTML'
-                    : element.type === 'mermaid'
-                      ? 'Mermaidダイヤグラム記述'
-                      : 'テキスト内容'}
+                : element.type === 'typst'
+                  ? 'Typst 組版コード'
+                  : element.type === 'markdown'
+                    ? 'Markdown入力'
+                    : element.type === 'html'
+                      ? 'カスタムHTML'
+                      : element.type === 'mermaid'
+                        ? 'Mermaidダイヤグラム記述'
+                        : 'テキスト内容'}
             </span>
             <button
               type="button"
@@ -186,7 +207,10 @@ export const ContentAndTypographySection: React.FC<ContentAndTypographySectionPr
             onChange={(e) => onUpdate({ text: e.target.value })}
             onKeyDown={element.type === 'markdown' ? handleMarkdownKeyDown : undefined}
             rows={
-              element.type === 'html' || element.type === 'markdown' || element.type === 'mermaid'
+              element.type === 'html' ||
+              element.type === 'markdown' ||
+              element.type === 'mermaid' ||
+              element.type === 'typst'
                 ? 6
                 : 4
             }
@@ -194,7 +218,9 @@ export const ContentAndTypographySection: React.FC<ContentAndTypographySectionPr
             placeholder={
               element.type === 'latex'
                 ? 'e.g. \\int e^{-x^2} dx = \\sqrt{\\pi}'
-                : element.type === 'markdown'
+                : element.type === 'typst'
+                  ? '= 見出し\n$ sum_(k=1)^n k = n(n+1)/2 $'
+                  : element.type === 'markdown'
                   ? '### 見出し\n- 箇条書き\n**太字** `コード`...'
                   : element.type === 'html'
                     ? '<div>\n  <h3>Title</h3>\n</div>'
@@ -208,6 +234,24 @@ export const ContentAndTypographySection: React.FC<ContentAndTypographySectionPr
               表の中では Tab / Shift+Tab でセル移動、Enter で行追加（空行で Enter は表を抜けます）
             </p>
           )}
+        </div>
+      )}
+
+      {/* Typst Presets */}
+      {element.type === 'typst' && !element.locked && (
+        <div className="pt-2 space-y-1">
+          <span className="text-[9px] text-slate-500 block">Typst プリセット (Quick Templates)</span>
+          <div className="grid grid-cols-2 gap-1.5">
+            {TYPST_PRESETS.map((p) => (
+              <button
+                key={p.label}
+                onClick={() => onUpdate({ text: p.code })}
+                className="px-2 py-1 text-[10px] bg-slate-800 hover:bg-slate-700 hover:text-cyan-300 rounded transition text-left truncate cursor-pointer font-medium"
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -232,7 +276,7 @@ export const ContentAndTypographySection: React.FC<ContentAndTypographySectionPr
       )}
 
       {/* TYPOGRAPHY */}
-      {['text', 'markdown', 'latex', 'html'].includes(element.type) && (
+      {['text', 'markdown', 'latex', 'typst', 'html'].includes(element.type) && (
         <div className="space-y-3.5 border-t border-slate-800/80 pt-4">
           <span className="text-[10px] uppercase font-bold text-slate-500 block">
             タイポグラフィ (Typography)

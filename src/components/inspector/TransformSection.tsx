@@ -96,7 +96,7 @@ export const TransformSection: React.FC<TransformSectionProps> = ({
 
     {/* Content position within the box (3x3 grid) */}
     {!element.locked &&
-      ['text', 'markdown', 'latex'].includes(element.type) &&
+      ['text', 'markdown', 'latex', 'typst'].includes(element.type) &&
       (() => {
         const isTextLike = element.type === 'text' || element.type === 'markdown';
         const isCentered = element.type === 'latex';

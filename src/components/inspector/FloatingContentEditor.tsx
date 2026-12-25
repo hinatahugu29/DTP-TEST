@@ -18,12 +18,14 @@ const TYPE_TITLES: Record<string, string> = {
   text: 'テキスト編集',
   markdown: 'Markdown エディタ',
   latex: 'LaTeX 数式エディタ',
+  typst: 'Typst 組版エディタ',
   html: 'カスタム HTML エディタ',
   mermaid: 'Mermaid 図エディタ',
 };
 
 const PLACEHOLDERS: Record<string, string> = {
   latex: 'e.g. \\int e^{-x^2} dx = \\sqrt{\\pi}',
+  typst: '= 見出し\n$ sum_(k=1)^n k = n(n+1)/2 $',
   markdown: '### 見出し\n- 箇条書き\n**太字** `コード`...',
   html: '<div>\n  <h3>Title</h3>\n</div>',
   mermaid: 'graph TD\n  A[開始] --> B(処理)',
@@ -43,6 +45,7 @@ export const FloatingContentEditor: React.FC<FloatingContentEditorProps> = ({
   const [showSplitPreview, setShowSplitPreview] = useState(
     element.type === 'markdown' ||
       element.type === 'latex' ||
+      element.type === 'typst' ||
       element.type === 'html' ||
       element.type === 'mermaid',
   );
