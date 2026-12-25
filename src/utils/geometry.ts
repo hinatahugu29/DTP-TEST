@@ -31,6 +31,86 @@ export function snapValue(value: number, gridSize = 10): number {
   return Math.round(value / gridSize) * gridSize;
 }
 
+const MIN_ELEMENT_SIZE = 10;
+
+/**
+ * Rotation (0-359°) for a pointer at offset (dx, dy) from the element's centre.
+ * The rotate handle sits above the element, so straight up means 0°.
+ */
+export function rotationFromPointer(dx: number, dy: number, stepDeg = 1): number {
+  const deg = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
+  return ((Math.round(deg / stepDeg) * stepDeg) % 360 + 360) % 360;
+}
+
+/**
+ * Resize `start` by dragging `handle` ('n', 'se', ...) by (dx, dy). The edges
+ * opposite the handle stay where they are. With `keepRatio`, corner and side
+ * handles follow the width and top/bottom handles follow the height.
+ */
+export function resizeRect(
+  start: Rect,
+  handle: string,
+  dx: number,
+  dy: number,
+  options: { keepRatio?: boolean; gridSize?: number } = {},
+): Rect {
+  const { keepRatio = false, gridSize } = options;
+  const west = handle.includes('w');
+  const north = handle.includes('n');
+  const horizontal = west || handle.includes('e');
+  const vertical = north || handle.includes('s');
+
+  let width = start.width;
+  let height = start.height;
+  if (horizontal) width = Math.max(MIN_ELEMENT_SIZE, start.width + (west ? -dx : dx));
+  if (vertical) height = Math.max(MIN_ELEMENT_SIZE, start.height + (north ? -dy : dy));
+
+  if (keepRatio) {
+    const ratio = start.width / start.height;
+    const onGrid = (v: number) =>
+      gridSize ? Math.max(MIN_ELEMENT_SIZE, snapValue(v, gridSize)) : v;
+    if (horizontal) {
+      width = onGrid(width);
+      height = Math.round(width / ratio);
+    } else {
+      height = onGrid(height);
+      width = Math.round(height * ratio);
+    }
+  }
+
+  return {
+    x: west ? start.x + start.width - width : start.x,
+    y: north ? start.y + start.height - height : start.y,
+    width,
+    height,
+  };
+}
+
+/** Snap only the edges `handle` is dragging to the grid; the rest stay put. */
+export function snapResizedEdges(
+  rect: Rect,
+  handle: string,
+  axes: { x: boolean; y: boolean },
+  gridSize = 10,
+): Rect {
+  const next = { ...rect };
+  if (axes.x && handle.includes('e')) {
+    next.width = Math.max(MIN_ELEMENT_SIZE, snapValue(rect.x + rect.width, gridSize) - rect.x);
+  } else if (axes.x && handle.includes('w')) {
+    const right = rect.x + rect.width;
+    next.x = Math.min(right - MIN_ELEMENT_SIZE, snapValue(rect.x, gridSize));
+    next.width = right - next.x;
+  }
+  if (axes.y && handle.includes('s')) {
+    next.height = Math.max(MIN_ELEMENT_SIZE, snapValue(rect.y + rect.height, gridSize) - rect.y);
+  } else if (axes.y && handle.includes('n')) {
+    const bottom = rect.y + rect.height;
+    next.y = Math.min(bottom - MIN_ELEMENT_SIZE, snapValue(rect.y, gridSize));
+    next.height = bottom - next.y;
+  }
+  return next;
+}
+
 /** True when two axis-aligned rectangles overlap with positive area. */
 export function rectsIntersect(a: Rect, b: Rect): boolean {
   return (

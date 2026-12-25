@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { isTauriRuntime } from '../utils/fileOutput';
 
 interface TypstElementProps {
   source: string;
@@ -13,9 +14,6 @@ interface TypstElementProps {
 // duplication render instantaneously without redundant Rust calls.
 const svgCache = new Map<string, string>();
 const MAX_CACHE_ENTRIES = 120;
-
-const isTauriRuntime = (): boolean =>
-  typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
 export const TypstElement: React.FC<TypstElementProps> = ({
   source,
@@ -86,7 +84,9 @@ export const TypstElement: React.FC<TypstElementProps> = ({
   if (error) {
     return (
       <div className="w-full h-full p-2 text-[10px] font-mono text-rose-700 bg-rose-50/90 border border-rose-300 rounded overflow-auto whitespace-pre-wrap">
-        <div className="font-bold mb-0.5">Typst コンパイルエラー</div>
+        <div className="font-bold mb-0.5">
+          {isTauriRuntime() ? 'Typst コンパイルエラー' : 'Typst プレビュー不可'}
+        </div>
         {error}
       </div>
     );

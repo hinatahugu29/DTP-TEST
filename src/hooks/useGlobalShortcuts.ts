@@ -15,8 +15,9 @@ const isTypingInField = () => {
 /**
  * Registers global editor interaction handlers:
  * - Mouse-wheel adjustment on numeric/range inputs
- * - OS clipboard image paste (replace selected image or insert new)
- * - Global keyboard shortcuts (Delete, Copy, Paste, Duplicate, Undo, Redo, Group, Select All, Fullscreen)
+ * - Copy / paste of elements, and OS clipboard image paste (replace selected
+ *   image or insert new)
+ * - Global keyboard shortcuts (Delete, Duplicate, Undo, Redo, Group, Select All, Fullscreen)
  */
 export function useGlobalShortcuts(onToggleFullscreen: () => void) {
   // 1. Mouse-wheel over number/range inputs
@@ -43,19 +44,36 @@ export function useGlobalShortcuts(onToggleFullscreen: () => void) {
     return () => document.removeEventListener('wheel', onWheel);
   }, []);
 
-  // 2. OS clipboard image paste
+  // 2. Copy / paste. Uses the clipboard events rather than keydown so the OS
+  // clipboard decides what Ctrl+V means: an image copied in another app after
+  // copying an element pastes the image, and vice versa.
   useEffect(() => {
+    const handleCopy = (e: ClipboardEvent) => {
+      if (isTypingInField() || !e.clipboardData) return;
+      const state = useDocumentStore.getState();
+      if (state.selectedElementIds.length === 0) return;
+      e.preventDefault();
+      state.copySelected();
+      const selected = state.elements.filter((el) => state.selectedElementIds.includes(el.id));
+      const text = selected.map((el) => el.text).filter(Boolean).join('\n\n');
+      e.clipboardData.setData('text/plain', text || 'DTP Web Designer');
+    };
+
     const handlePaste = (e: ClipboardEvent) => {
       if (isTypingInField()) return;
 
-      const items = e.clipboardData?.items;
-      if (!items) return;
-      const imageItem = Array.from(items).find(
+      const imageItem = Array.from(e.clipboardData?.items ?? []).find(
         (it) => it.kind === 'file' && it.type.startsWith('image/'),
       );
-      if (!imageItem) return;
-      const file = imageItem.getAsFile();
-      if (!file) return;
+      const file = imageItem?.getAsFile();
+      if (!file) {
+        const state = useDocumentStore.getState();
+        if (state.copiedElements.length > 0) {
+          e.preventDefault();
+          state.pasteCopied();
+        }
+        return;
+      }
 
       e.preventDefault();
       const reader = new FileReader();
@@ -102,8 +120,12 @@ export function useGlobalShortcuts(onToggleFullscreen: () => void) {
       reader.readAsDataURL(file);
     };
 
+    document.addEventListener('copy', handleCopy);
     document.addEventListener('paste', handlePaste);
-    return () => document.removeEventListener('paste', handlePaste);
+    return () => {
+      document.removeEventListener('copy', handleCopy);
+      document.removeEventListener('paste', handlePaste);
+    };
   }, []);
 
   // 3. Global keyboard shortcuts
@@ -118,16 +140,6 @@ export function useGlobalShortcuts(onToggleFullscreen: () => void) {
       if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedElementIds.length > 0) {
         e.preventDefault();
         state.deleteElements(state.selectedElementIds);
-      }
-
-      if (mod && key === 'c' && state.selectedElementIds.length > 0) {
-        e.preventDefault();
-        state.copySelected();
-      }
-
-      if (mod && key === 'v' && state.copiedElements.length > 0) {
-        e.preventDefault();
-        state.pasteCopied();
       }
 
       if (mod && key === 'z' && !e.shiftKey) {

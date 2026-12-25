@@ -1,13 +1,13 @@
 # DTP Web Designer
 
-直感的なマルチメディア組版・デザインツール。ドラッグ&ドロップでレイアウトを組み、テキスト / Markdown / LaTeX 数式 / HTML / 画像 / 図形 / Mermaid 図を配置して、高品質な PDF・PNG として書き出せます。
+直感的なマルチメディア組版・デザインツール。ドラッグ&ドロップでレイアウトを組み、テキスト / Markdown / LaTeX 数式 / Typst / HTML / 画像 / 図形 / Mermaid 図を配置して、高品質な PDF・PNG として書き出せます。
 
 ## 主な機能
 
-- **要素**: テキスト、Markdown、LaTeX（KaTeX）、生 HTML、画像、図形、Mermaid 図
+- **要素**: テキスト、Markdown、LaTeX（KaTeX）、Typst（デスクトップ版のみ）、HTML、画像、図形、Mermaid 図
 - **ページ**: A4 / Letter / はがき / 正方形 / 名刺プリセット、縦横切替、複数ページ、マスターページ
 - **編集**: ドラッグ移動・リサイズ・回転・重ね順・ロック・表示切替、スナップグリッド、Undo/Redo、コピー&ペースト
-- **保存**: ブラウザ（localStorage）への自動保存、`.dtp`（JSON）形式でのエクスポート/インポート
+- **保存**: IndexedDB への自動保存、`.dtp`（JSON）形式でのエクスポート/インポート
 - **出力**: 高解像度 PDF（html2canvas + jsPDF）、ブラウザ印刷によるベクター PDF、PNG エクスポート
 
 ## 技術スタック

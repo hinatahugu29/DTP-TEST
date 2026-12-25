@@ -5,7 +5,9 @@ import mermaid from 'mermaid';
 mermaid.initialize({
   startOnLoad: false,
   theme: 'neutral',
-  securityLevel: 'loose',
+  // Diagrams can come from an imported .dtp file written by someone else, and
+  // the SVG is injected as-is: 'loose' would let it run scripts in the app.
+  securityLevel: 'strict',
   flowchart: { useMaxWidth: true, htmlLabels: true },
 });
 

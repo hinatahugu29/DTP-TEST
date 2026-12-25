@@ -615,7 +615,7 @@ export const ContentAndTypographySection: React.FC<ContentAndTypographySectionPr
               onDrop={(e) => {
                 e.preventDefault();
                 const file = e.dataTransfer.files?.[0];
-                if (file) readImageFile(file);
+                if (file && !element.locked) readImageFile(file);
               }}
               onClick={() => !element.locked && fileInputRef.current?.click()}
               className={`border-2 border-dashed rounded-lg p-3.5 text-center transition cursor-pointer flex flex-col items-center justify-center gap-1 ${
@@ -636,6 +636,8 @@ export const ContentAndTypographySection: React.FC<ContentAndTypographySectionPr
               disabled={element.locked}
               onChange={(e) => {
                 const file = e.target.files?.[0];
+                // Reset so that picking the same file again fires a change event.
+                e.target.value = '';
                 if (file) readImageFile(file);
               }}
               accept="image/*"

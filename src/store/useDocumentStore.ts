@@ -42,7 +42,10 @@ export const DEFAULT_COLOR_SWATCHES = [
 
 const MAX_HISTORY = 50;
 
-const cloneSnapshot = (state: {
+// State is only ever updated immutably, so a snapshot can share references with
+// the live document. Deep-copying here would duplicate every embedded base64
+// image on each history entry.
+const takeSnapshot = (state: {
   preset: PagePreset;
   isLandscape: boolean;
   pages: Page[];
@@ -51,10 +54,14 @@ const cloneSnapshot = (state: {
 }): HistorySnapshot => ({
   preset: state.preset,
   isLandscape: state.isLandscape,
-  pages: JSON.parse(JSON.stringify(state.pages)),
-  elements: JSON.parse(JSON.stringify(state.elements)),
-  variables: { ...state.variables },
+  pages: state.pages,
+  elements: state.elements,
+  variables: state.variables,
 });
+
+/** Page to activate when a document is (re)loaded: master pages come last. */
+const firstPageId = (pages: Page[]): string =>
+  (pages.find((p) => !p.isMaster) ?? pages[0])?.id ?? 'page-1';
 
 /**
  * Next unused number for an auto-generated page name (e.g. "ページ 3"),
@@ -73,13 +80,15 @@ export const nextPageNumber = (existingPages: Page[], pattern: RegExp): number =
 let updateBurstActive = false;
 let updateBurstTimer: ReturnType<typeof setTimeout> | null = null;
 
-export const resetUpdateBurstForTest = () => {
+const endUpdateBurst = () => {
   updateBurstActive = false;
   if (updateBurstTimer) {
     clearTimeout(updateBurstTimer);
     updateBurstTimer = null;
   }
 };
+
+export const resetUpdateBurstForTest = endUpdateBurst;
 
 export interface DocumentState {
   // Core document
@@ -171,16 +180,21 @@ export interface DocumentState {
   getPersistableData: () => PersistedProjectData;
 }
 
-const pushHistory = (state: DocumentState): Pick<DocumentState, 'past' | 'future'> => ({
-  past: [...state.past.slice(-(MAX_HISTORY - 1)), cloneSnapshot(state)],
-  future: [],
-});
+const pushHistory = (state: DocumentState): Pick<DocumentState, 'past' | 'future'> => {
+  // A discrete action closes any running burst, so an edit made right after it
+  // gets its own undo step instead of being merged into the earlier gesture.
+  endUpdateBurst();
+  return {
+    past: [...state.past.slice(-(MAX_HISTORY - 1)), takeSnapshot(state)],
+    future: [],
+  };
+};
 
 const beginBurstHistory = (state: DocumentState): Partial<DocumentState> => {
   let historyPatch: Partial<DocumentState> = {};
   if (!updateBurstActive) {
-    updateBurstActive = true;
     historyPatch = pushHistory(state);
+    updateBurstActive = true;
   }
   if (updateBurstTimer) clearTimeout(updateBurstTimer);
   updateBurstTimer = setTimeout(() => {
@@ -222,7 +236,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       pages: data.pages?.length ? data.pages : [{ id: 'page-1', name: 'ページ 1', backgroundColor: '#ffffff' }],
       elements: data.elements || [],
       variables: data.variables ? { ...data.variables } : {},
-      activePageId: data.pages?.[0]?.id ?? 'page-1',
+      activePageId: firstPageId(data.pages ?? []),
       selectedElementIds: [],
       showMarginGuides: data.showMarginGuides ?? true,
       marginSize: data.marginSize ?? 15,
@@ -385,11 +399,13 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 
   toggleLock: (id) =>
     set((state) => ({
+      ...pushHistory(state),
       elements: state.elements.map((el) => (el.id === id ? { ...el, locked: !el.locked } : el)),
     })),
 
   toggleVisibility: (id) =>
     set((state) => ({
+      ...pushHistory(state),
       elements: state.elements.map((el) => (el.id === id ? { ...el, visible: !el.visible } : el)),
     })),
 
@@ -540,14 +556,16 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 
   deletePage: (pageId) =>
     set((state) => {
-      if (state.pages.length <= 1) return state;
       const newPages = state.pages.filter((p) => p.id !== pageId);
+      // At least one normal page must remain; a document of only master pages
+      // has nothing to print or export.
+      if (!newPages.some((p) => !p.isMaster)) return state;
       const newElements = state.elements.filter((el) => el.pageId !== pageId);
       return {
         ...pushHistory(state),
         pages: newPages,
         elements: newElements,
-        activePageId: state.activePageId === pageId ? newPages[0].id : state.activePageId,
+        activePageId: state.activePageId === pageId ? firstPageId(newPages) : state.activePageId,
         selectedElementIds: [],
       };
     }),
@@ -596,6 +614,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 
   updatePage: (id, updates) =>
     set((state) => ({
+      ...beginBurstHistory(state),
       pages: state.pages.map((p) => (p.id === id ? { ...p, ...updates } : p)),
     })),
 
@@ -610,8 +629,9 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       preset: template.preset,
       isLandscape: template.isLandscape,
       pages: template.pages,
-      elements: template.elements(template.pages[0].id),
-      activePageId: template.pages[0].id,
+      // The generator returns the elements of one page at a time.
+      elements: template.pages.flatMap((p) => template.elements(p.id)),
+      activePageId: firstPageId(template.pages),
       selectedElementIds: [],
     }));
   },
@@ -625,7 +645,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       pages: JSON.parse(JSON.stringify(template.pages)),
       elements: JSON.parse(JSON.stringify(template.elements)),
       variables: template.variables ? { ...template.variables } : {},
-      activePageId: template.pages[0]?.id ?? 'page-1',
+      activePageId: firstPageId(template.pages),
       selectedElementIds: [],
     })),
 
@@ -638,7 +658,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       pages: data.pages,
       elements: data.elements,
       variables: data.variables ? { ...data.variables } : {},
-      activePageId: data.pages[0]?.id ?? 'page-1',
+      activePageId: firstPageId(data.pages),
       selectedElementIds: [],
     })),
 
@@ -658,12 +678,13 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
   undo: () =>
     set((state) => {
       if (state.past.length === 0) return state;
+      endUpdateBurst();
       const previous = state.past[state.past.length - 1];
       const newPast = state.past.slice(0, -1);
-      const currentSnapshot = cloneSnapshot(state);
+      const currentSnapshot = takeSnapshot(state);
       const nextActivePageId =
         previous.pages.length > 0 && !previous.pages.some((p) => p.id === state.activePageId)
-          ? previous.pages[0].id
+          ? firstPageId(previous.pages)
           : state.activePageId;
 
       return {
@@ -682,12 +703,13 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
   redo: () =>
     set((state) => {
       if (state.future.length === 0) return state;
+      endUpdateBurst();
       const next = state.future[0];
       const newFuture = state.future.slice(1);
-      const currentSnapshot = cloneSnapshot(state);
+      const currentSnapshot = takeSnapshot(state);
       const nextActivePageId =
         next.pages.length > 0 && !next.pages.some((p) => p.id === state.activePageId)
-          ? next.pages[0].id
+          ? firstPageId(next.pages)
           : state.activePageId;
 
       return {

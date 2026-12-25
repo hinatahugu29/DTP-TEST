@@ -1,7 +1,8 @@
 import React from 'react';
 import DOMPurify from 'dompurify';
 import { DocumentVariables, DTPElement } from '../types';
-import { renderShape, getFontFamilyStyle } from '../utils/renderShape';
+import { renderShape, getFontFamilyStyle, getFontWeightStyle } from '../utils/renderShape';
+import { computeWrapFloats } from '../utils/textWrap';
 import { resolveVariables } from '../utils/variables';
 import { useDocumentStore } from '../store/useDocumentStore';
 import { KatexElement } from './KatexElement';
@@ -40,50 +41,21 @@ const boxShadowValue = (shadow: DTPElement['boxShadow']): string => {
   }
 };
 
-// Screen-only floats that push wrapped text around overlapping images/shapes.
-// Marked dtp-no-print so print/export layout is unaffected (matches prior behavior).
-const renderWrapFloats = (el: DTPElement, allElements: DTPElement[]) => {
-  const others = allElements.filter(
-    (other) =>
-      other.id !== el.id &&
-      other.pageId === el.pageId &&
-      other.visible &&
-      (other.type === 'image' || other.type === 'shape'),
-  );
-  return others.map((other) => {
-    const overlapX1 = Math.max(el.x, other.x);
-    const overlapY1 = Math.max(el.y, other.y);
-    const overlapX2 = Math.min(el.x + el.width, other.x + other.width);
-    const overlapY2 = Math.min(el.y + el.height, other.y + other.height);
-
-    if (overlapX1 < overlapX2 && overlapY1 < overlapY2) {
-      const relativeX = overlapX1 - el.x;
-      const relativeY = overlapY1 - el.y;
-      const overlapW = overlapX2 - overlapX1;
-      const overlapH = overlapY2 - overlapY1;
-      const isLeft = other.x + other.width / 2 < el.x + el.width / 2;
-
-      return (
-        <div
-          key={`wrap-${other.id}`}
-          style={{
-            float: isLeft ? 'left' : 'right',
-            width: `${overlapW}px`,
-            height: `${overlapH}px`,
-            marginTop: `${relativeY}px`,
-            marginLeft: isLeft ? '0' : `${relativeX}px`,
-            marginRight: isLeft ? `${el.width - (relativeX + overlapW)}px` : '0',
-            shapeOutside: 'inset(0px)',
-            pointerEvents: 'none',
-            backgroundColor: 'transparent',
-          }}
-          className="dtp-no-print"
-        />
-      );
-    }
-    return null;
-  });
-};
+// Invisible floats that push wrapped text around overlapping images/shapes.
+// Rendered in the print/export deck too, so line breaks match the editor.
+const renderWrapFloats = (el: DTPElement, allElements: DTPElement[]) =>
+  computeWrapFloats(el, allElements).map(({ side, width, height, shape }) => (
+    <div
+      key={`wrap-${side}`}
+      style={{
+        float: side,
+        width: `${width}px`,
+        height: `${height}px`,
+        shapeOutside: shape,
+        pointerEvents: 'none',
+      }}
+    />
+  ));
 
 /**
  * Renders the inner content box of a single element (padding/background/border/
@@ -127,7 +99,7 @@ export const ElementContent: React.FC<ElementContentProps> = ({
         }
       : undefined;
 
-  const showFloats = !isPrint && el.textWrapEnabled && allElements;
+  const showFloats = el.textWrapEnabled && allElements;
 
   // Content position within the box. LaTeX/Mermaid default to centered (their
   // historical look); everything else defaults to top-left so existing designs
@@ -147,7 +119,9 @@ export const ElementContent: React.FC<ElementContentProps> = ({
         alignItems,
         padding: `${el.padding || 0}px`,
         backgroundColor: el.backgroundColor || 'transparent',
-        borderWidth: el.borderWidth ? `${el.borderWidth}px` : '0px',
+        // Shapes draw their own outline (renderShape); a box border on top would
+        // put a second, rectangular frame around circles, stars, etc.
+        borderWidth: el.borderWidth && el.type !== 'shape' ? `${el.borderWidth}px` : '0px',
         borderStyle: el.borderStyle || 'none',
         borderColor: el.borderColor || 'transparent',
         borderRadius: `${el.borderRadius || 0}px`,
@@ -161,7 +135,7 @@ export const ElementContent: React.FC<ElementContentProps> = ({
           className="w-full select-none select-text outline-none whitespace-pre-wrap leading-normal"
           style={{
             fontSize: `${el.fontSize || 14}px`,
-            fontWeight: el.fontWeight || 'normal',
+            fontWeight: getFontWeightStyle(el.fontWeight),
             fontStyle: el.fontStyle || 'normal',
             textAlign: el.textAlign || 'left',
             color: el.color || '#000000',

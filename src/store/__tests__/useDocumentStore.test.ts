@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { nextPageNumber, resetUpdateBurstForTest, useDocumentStore } from '../useDocumentStore';
+import { TEMPLATES } from '../../utils/templates';
 
 describe('useDocumentStore', () => {
   beforeEach(() => {
@@ -111,5 +112,52 @@ describe('useDocumentStore', () => {
 
     useDocumentStore.getState().undo();
     expect(useDocumentStore.getState().variables).toEqual({ author: '山田太郎' });
+  });
+
+  it('records an edit made right after undo as its own step and clears redo', () => {
+    const el = useDocumentStore.getState().addElement('text');
+    const originalX = el.x;
+    useDocumentStore.getState().updateElement(el.id, { x: 500 });
+    useDocumentStore.getState().undo();
+    expect(useDocumentStore.getState().elements[0].x).toBe(originalX);
+
+    useDocumentStore.getState().updateElement(el.id, { x: 600 });
+    expect(useDocumentStore.getState().future).toHaveLength(0);
+    useDocumentStore.getState().undo();
+    expect(useDocumentStore.getState().elements[0].x).toBe(originalX);
+  });
+
+  it('does not merge an edit into the gesture before a discrete action', () => {
+    const el = useDocumentStore.getState().addElement('text');
+    useDocumentStore.getState().updateElement(el.id, { x: 500 });
+    useDocumentStore.getState().addElement('shape');
+    useDocumentStore.getState().updateElement(el.id, { x: 600 });
+    useDocumentStore.getState().undo();
+    expect(useDocumentStore.getState().elements).toHaveLength(2);
+    expect(useDocumentStore.getState().elements[0].x).toBe(500);
+  });
+
+  it('activates a normal page, not the master, when loading a template', () => {
+    useDocumentStore.getState().loadTemplate('マスター機能付・企画提案書');
+    const { pages, activePageId } = useDocumentStore.getState();
+    expect(pages.some((p) => p.isMaster)).toBe(true);
+    expect(pages.find((p) => p.id === activePageId)?.isMaster).toBeFalsy();
+  });
+
+  it('never deletes the last normal page', () => {
+    useDocumentStore.getState().addMasterPage();
+    useDocumentStore.getState().deletePage('page-1');
+    expect(useDocumentStore.getState().pages.some((p) => p.id === 'page-1')).toBe(true);
+  });
+
+  it('loads the elements of every page of every template, without duplicate ids', () => {
+    for (const template of TEMPLATES) {
+      useDocumentStore.getState().loadTemplate(template.name);
+      const { pages, elements } = useDocumentStore.getState();
+      for (const page of pages) {
+        expect(elements.some((el) => el.pageId === page.id), `${template.name} / ${page.name}`).toBe(true);
+      }
+      expect(new Set(elements.map((el) => el.id)).size).toBe(elements.length);
+    }
   });
 });

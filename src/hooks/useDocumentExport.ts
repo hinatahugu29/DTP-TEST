@@ -3,11 +3,13 @@ import { jsPDF } from 'jspdf';
 // html2canvas-pro: maintained fork that parses modern CSS colors (oklch/lab/
 // color()) which Tailwind v4 emits and the original html2canvas cannot handle.
 import html2canvas from 'html2canvas-pro';
-import { save, open } from '@tauri-apps/plugin-dialog';
-import { writeTextFile, writeFile } from '@tauri-apps/plugin-fs';
+import { open } from '@tauri-apps/plugin-dialog';
+import { writeFile } from '@tauri-apps/plugin-fs';
 import { join } from '@tauri-apps/api/path';
 import { PRESETS } from '../types';
 import { useDocumentStore } from '../store/useDocumentStore';
+import { downloadInBrowser, isTauriRuntime, saveSingleFile, toFileStem } from '../utils/fileOutput';
+import { parseProjectFile } from '../utils/projectFile';
 
 /**
  * Prepare the hidden print deck (#dtp-print-container) for raster capture:
@@ -50,15 +52,17 @@ export function useDocumentExport() {
       variables,
       version: '1.3.0',
     };
-    const defaultName = `${projectName.toLowerCase().replace(/\s+/g, '_')}_project.dtp`;
 
     try {
-      const path = await save({
-        defaultPath: defaultName,
-        filters: [{ name: 'DTP Project', extensions: ['dtp', 'json'] }],
-      });
-      if (!path) return;
-      await writeTextFile(path, JSON.stringify(data, null, 2));
+      await saveSingleFile(
+        {
+          fileName: `${toFileStem(projectName)}_project.dtp`,
+          filterName: 'DTP Project',
+          extensions: ['dtp', 'json'],
+          mimeType: 'application/json',
+        },
+        () => new TextEncoder().encode(JSON.stringify(data, null, 2)),
+      );
     } catch (err) {
       console.error('JSON export failed:', err);
       alert(
@@ -71,21 +75,16 @@ export function useDocumentExport() {
 
   const handleImportJSON = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    // Reset so that importing the same file again fires a change event.
+    e.target.value = '';
     if (!file) return;
 
     const reader = new FileReader();
     reader.onload = (event) => {
       try {
-        const parsed = JSON.parse(event.target?.result as string);
-        if (parsed.pages && parsed.elements) {
-          useDocumentStore.getState().importProjectData({
-            projectName: parsed.projectName || 'インポートしたドキュメント',
-            preset: parsed.preset || 'A4',
-            isLandscape: parsed.isLandscape ?? false,
-            pages: parsed.pages,
-            elements: parsed.elements,
-            variables: parsed.variables,
-          });
+        const project = parseProjectFile(JSON.parse(event.target?.result as string));
+        if (project) {
+          useDocumentStore.getState().importProjectData(project);
           alert('プロジェクトのインポートに成功しました！');
         } else {
           alert('無効なファイル形式です。DTP Web Designerのプロジェクトファイルを選択してください。');
@@ -152,20 +151,22 @@ export function useDocumentExport() {
       }
 
       setExportProgress('PDFファイルを保存しています...');
-      const path = await save({
-        defaultPath: `${projectName.toLowerCase().replace(/\s+/g, '_')}_export.pdf`,
-        filters: [{ name: 'PDF', extensions: ['pdf'] }],
-      });
-      if (path) {
-        const fileTitle = (path.split(/[\\/]/).pop() ?? '').replace(/\.pdf$/i, '');
-        pdf.setProperties({
-          title: fileTitle || projectName,
-          subject: projectName,
-          creator: 'DTP Web Designer',
-        });
-        const bytes = pdf.output('arraybuffer') as ArrayBuffer;
-        await writeFile(path, new Uint8Array(bytes));
-      }
+      await saveSingleFile(
+        {
+          fileName: `${toFileStem(projectName)}_export.pdf`,
+          filterName: 'PDF',
+          extensions: ['pdf'],
+          mimeType: 'application/pdf',
+        },
+        (fileName) => {
+          pdf.setProperties({
+            title: fileName.replace(/\.pdf$/i, '') || projectName,
+            subject: projectName,
+            creator: 'DTP Web Designer',
+          });
+          return new Uint8Array(pdf.output('arraybuffer') as ArrayBuffer);
+        },
+      );
     } catch (e) {
       console.error('Direct PDF export failed:', e);
       alert(
@@ -192,8 +193,11 @@ export function useDocumentExport() {
       const pageContainers = document.querySelectorAll('.dtp-printable-page');
       const normalPages = pages.filter((p) => !p.isMaster);
 
-      const dir = await open({ directory: true, title: 'PNG画像の保存先フォルダを選択' });
-      if (!dir) return;
+      // Browsers can't write into a folder; each page is downloaded instead.
+      const dir = isTauriRuntime()
+        ? await open({ directory: true, title: 'PNG画像の保存先フォルダを選択' })
+        : null;
+      if (isTauriRuntime() && !dir) return;
 
       for (let i = 0; i < pageContainers.length; i++) {
         setExportProgress(`ページ ${i + 1} / ${pageContainers.length} を処理中...`);
@@ -210,8 +214,12 @@ export function useDocumentExport() {
           canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/png'),
         );
         const bytes = new Uint8Array(await blob.arrayBuffer());
-        const filename = `${projectName.toLowerCase().replace(/\s+/g, '_')}_page_${i + 1}.png`;
-        await writeFile(await join(dir, filename), bytes);
+        const filename = `${toFileStem(projectName)}_page_${i + 1}.png`;
+        if (dir) {
+          await writeFile(await join(dir, filename), bytes);
+        } else {
+          downloadInBrowser(filename, bytes, 'image/png');
+        }
       }
       setExportProgress('保存が完了しました。');
     } catch (e) {

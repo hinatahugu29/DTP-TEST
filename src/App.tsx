@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { PRESETS } from './types';
 import { Toolbar } from './components/Toolbar';
 import { Sidebar } from './components/Sidebar';
 import { Canvas } from './components/Canvas';
@@ -77,7 +76,9 @@ export default function App() {
   // User templates (stored separately in IndexedDB)
   const [userTemplates, setUserTemplates] = useState<UserTemplate[]>([]);
   useEffect(() => {
-    loadUserTemplates().then(setUserTemplates);
+    loadUserTemplates()
+      .then(setUserTemplates)
+      .catch((err) => console.error('Failed to load user templates:', err));
   }, []);
 
   // Resizable side panels (UI preference)
@@ -119,8 +120,15 @@ export default function App() {
   const saveErrorWarnedRef = useRef(false);
   useEffect(() => {
     (async () => {
-      const migrated = await migrateLegacyLocalStorage();
-      const saved = (migrated ?? (await loadProject())) as PersistedProjectData | null;
+      let saved: PersistedProjectData | null = null;
+      try {
+        const migrated = await migrateLegacyLocalStorage();
+        saved = (migrated ?? (await loadProject())) as PersistedProjectData | null;
+      } catch (err) {
+        // Storage unavailable: still open the editor. The first autosave will
+        // fail too and warn the user to export a file instead.
+        console.error('Failed to load the saved project:', err);
+      }
       if (saved && saved.pages) {
         useDocumentStore.getState().hydrateProject(saved);
       } else {
@@ -186,12 +194,14 @@ export default function App() {
   // Global keyboard, wheel, and clipboard paste listeners
   useGlobalShortcuts(handleToggleFullscreen);
 
-  const { width: pageW } = getPageDimensions(preset, isLandscape);
+  const { width: pageW, height: pageH } = getPageDimensions(preset, isLandscape);
 
   const handleZoomToFit = useCallback(() => {
-    const editorArea = document.querySelector('.dtp-page-outer');
-    if (!editorArea) return;
-    const viewportW = editorArea.clientWidth - 120;
+    // Measure the scroll viewport, not the page area inside it: the latter grows
+    // with the zoom level, so fitting to it could never zoom back out.
+    const viewport = document.getElementById('dtp-canvas-viewport');
+    if (!viewport) return;
+    const viewportW = viewport.clientWidth - 148; // vertical ruler + page area padding
     const zoomW = viewportW / pageW;
     setZoom(Math.max(0.3, Math.min(1.5, Math.round(zoomW * 100) / 100)));
   }, [pageW, setZoom]);
@@ -231,8 +241,18 @@ export default function App() {
     });
   }, []);
 
+  const handleSave = useCallback(async () => {
+    try {
+      await saveProject(useDocumentStore.getState().getPersistableData());
+      alert('ドキュメントの変更内容が正常に保存されました！');
+    } catch (err) {
+      console.error('Manual save failed:', err);
+      alert('保存に失敗しました。「エクスポート (.dtp)」でファイルとして保存してください。');
+    }
+  }, []);
+
   const handleClearProject = useCallback(() => {
-    if (confirm('プロジェクト全体を完全に消去しますか？ この操作は取り消せません。')) {
+    if (confirm('プロジェクト全体を消去しますか？')) {
       clearProject();
     }
   }, [clearProject]);
@@ -280,10 +300,7 @@ export default function App() {
           zoom={zoom}
           setZoom={setZoom}
           zoomToFit={handleZoomToFit}
-          onSave={() => {
-            saveProject(useDocumentStore.getState().getPersistableData());
-            alert('ドキュメントの変更内容がブラウザに正常に保存されました！');
-          }}
+          onSave={handleSave}
           onExportJSON={handleExportJSON}
           onImportJSON={handleImportJSON}
           onPrint={handlePrintToPDF}
@@ -379,6 +396,9 @@ export default function App() {
       </div>
 
       {/* Print-ready page deck for native vector PDF printing and raster capture */}
+      {/* The paper must match the document exactly: with the browser's default
+          paper and margins every page spills over onto an extra blank sheet. */}
+      <style>{`@page { size: ${pageW}px ${pageH}px; margin: 0; }`}</style>
       <div id="dtp-print-container" className={isPrinting ? 'block' : 'hidden'}>
         {pages
           .filter((p) => !p.isMaster)
@@ -387,8 +407,8 @@ export default function App() {
               key={`print-${page.id}`}
               className="dtp-printable-page"
               style={{
-                width: isLandscape ? `${PRESETS[preset].height}px` : `${PRESETS[preset].width}px`,
-                height: isLandscape ? `${PRESETS[preset].width}px` : `${PRESETS[preset].height}px`,
+                width: `${pageW}px`,
+                height: `${pageH}px`,
                 backgroundColor: page.backgroundColor,
                 pageBreakAfter: idx < normalPages.length - 1 ? 'always' : 'avoid',
                 breakAfter: idx < normalPages.length - 1 ? 'page' : 'avoid',
@@ -415,6 +435,7 @@ export default function App() {
                     pageIndex={idx + 1}
                     totalPages={normalPages.length}
                     pageName={page.name}
+                    allElements={elements}
                     isPrint
                   />
                 </div>

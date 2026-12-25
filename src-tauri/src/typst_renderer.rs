@@ -123,6 +123,9 @@ pub fn render_typst_to_svg(
 
     let world = DtpTypstWorld::new(full_source);
     let warned = typst::compile::<PagedDocument>(&world);
+    // Typst memoizes every compilation globally; drop entries that recent runs
+    // no longer use, or memory grows with each keystroke.
+    typst::comemo::evict(10);
 
     match warned.output {
         Ok(document) => {
@@ -161,7 +164,9 @@ pub fn render_typst_to_svg(
     }
 }
 
-#[tauri::command]
+// `async` runs this off the main thread: the first call scans all system fonts
+// and would otherwise freeze the window.
+#[tauri::command(async)]
 pub fn render_typst_svg(
     source: String,
     width_px: f64,
