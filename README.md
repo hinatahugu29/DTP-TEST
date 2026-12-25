@@ -45,7 +45,11 @@
 
 ## 使いはじめる
 
-インストーラーはまだ公開していないため、ソースコードから用意します。[Node.js](https://nodejs.org/) が必要です。
+**Windows（64ビット）で使う**: [最新版のダウンロードページ](https://github.com/hinatahugu29/DTP-TEST/releases/latest)から、`setup.exe` で終わるファイルをダウンロードして実行します。コード署名をしていないため、Windows の警告が出ることがあります。
+
+### ソースコードから動かす
+
+[Node.js](https://nodejs.org/) が必要です。
 
 ```bash
 npm install
@@ -89,3 +93,9 @@ npm run build       # 本番ビルド
 | [使い方ガイド](docs/guide.md) | 使う人向けの手順 |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 内部のしくみと機能の仕様 |
 | [ROADMAP.md](ROADMAP.md) | これまでの開発段階と、次の候補 |
+
+## ライセンス
+
+[MIT License](LICENSE) です。著作権表示とライセンス文を残せば、商用も含めて自由に使用、改変、再配布できます。無保証です。
+
+このアプリで作った紙面の権利は、作った人のものです。使っているライブラリとフォントには、それぞれのライセンスが適用されます。
