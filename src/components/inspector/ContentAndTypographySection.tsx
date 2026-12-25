@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
   AlignCenter,
   AlignJustify,
@@ -7,6 +7,7 @@ import {
   Bold,
   Italic,
   Link,
+  Maximize2,
   Upload,
 } from 'lucide-react';
 import { DTPElement } from '../../types';
@@ -14,6 +15,7 @@ import { MarkdownToolbar } from '../MarkdownToolbar';
 import { EditResult, insertRowBelow, moveToAdjacentCell } from '../../utils/markdownTable';
 import { ColorSwatches } from './ColorSwatches';
 import { VariableInsertBar } from './VariableInsertBar';
+import { FloatingContentEditor } from './FloatingContentEditor';
 
 interface ContentAndTypographySectionProps {
   element: DTPElement;
@@ -68,6 +70,7 @@ export const ContentAndTypographySection: React.FC<ContentAndTypographySectionPr
   const fileInputRef = useRef<HTMLInputElement>(null);
   const contentTextareaRef = useRef<HTMLTextAreaElement>(null);
   const pendingSelectionRef = useRef<{ start: number; end: number } | null>(null);
+  const [floatingEditorOpen, setFloatingEditorOpen] = useState(false);
 
   useLayoutEffect(() => {
     const sel = pendingSelectionRef.current;
@@ -136,17 +139,35 @@ export const ContentAndTypographySection: React.FC<ContentAndTypographySectionPr
       {/* CONTENT EDITING */}
       {element.type !== 'shape' && element.type !== 'image' && (
         <div className="space-y-1.5 border-t border-slate-800/80 pt-4">
-          <span className="text-[10px] uppercase font-bold text-slate-500 block">
-            {element.type === 'latex'
-              ? '数式コード (LaTeX Code)'
-              : element.type === 'markdown'
-                ? 'Markdown入力'
-                : element.type === 'html'
-                  ? 'カスタムHTML'
-                  : element.type === 'mermaid'
-                    ? 'Mermaidダイヤグラム記述'
-                    : 'テキスト内容'}
-          </span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] uppercase font-bold text-slate-500">
+              {element.type === 'latex'
+                ? '数式コード (LaTeX Code)'
+                : element.type === 'markdown'
+                  ? 'Markdown入力'
+                  : element.type === 'html'
+                    ? 'カスタムHTML'
+                    : element.type === 'mermaid'
+                      ? 'Mermaidダイヤグラム記述'
+                      : 'テキスト内容'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setFloatingEditorOpen(true)}
+              className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-indigo-600/30 border border-slate-700 hover:border-indigo-500/60 text-[10px] text-indigo-300 font-medium transition cursor-pointer"
+              title="独立フローティングウィンドウで大きく編集する（ライブプレビュー対応）"
+            >
+              <Maximize2 size={10} />
+              <span>独立窓で開く</span>
+            </button>
+          </div>
+          {floatingEditorOpen && (
+            <FloatingContentEditor
+              element={element}
+              onUpdate={onUpdate}
+              onClose={() => setFloatingEditorOpen(false)}
+            />
+          )}
           {element.type === 'markdown' && (
             <MarkdownToolbar
               value={element.text || ''}
