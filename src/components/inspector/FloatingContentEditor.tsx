@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Columns2, GripHorizontal, Maximize2, Minimize2, X } from 'lucide-react';
+import { Columns2, ExternalLink, GripHorizontal, Maximize2, Minimize2, X } from 'lucide-react';
 import { DTPElement } from '../../types';
 import { MarkdownToolbar } from '../MarkdownToolbar';
 import { ElementContent } from '../ElementContent';
@@ -13,9 +13,14 @@ interface FloatingContentEditorProps {
   element: DTPElement;
   onUpdate: (updates: Partial<DTPElement>) => void;
   onClose: () => void;
+  /** Offered as a button when the editor can move to a window of its own. */
+  onDetach?: () => void;
+  /** The window to fill, instead of floating inside the app. */
+  ownWindow?: Window;
 }
 
-const TYPE_TITLES: Record<string, string> = {
+/** The types whose content can be edited, and what their editors are called. */
+export const EDITOR_TITLES: Record<string, string> = {
   text: 'テキスト編集',
   markdown: 'Markdown エディタ',
   latex: 'LaTeX 数式エディタ',
@@ -37,6 +42,8 @@ export const FloatingContentEditor: React.FC<FloatingContentEditorProps> = ({
   element,
   onUpdate,
   onClose,
+  onDetach,
+  ownWindow,
 }) => {
   const pages = useDocumentStore((s) => s.pages);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -77,15 +84,22 @@ export const FloatingContentEditor: React.FC<FloatingContentEditorProps> = ({
 
   // Close on Escape (only if not prevented)
   useEffect(() => {
+    const target = ownWindow ?? window;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      // While converting Japanese text, Escape only cancels the conversion.
+      if (e.key === 'Escape' && !e.isComposing) {
         e.stopPropagation();
         onClose();
       }
+      // Printing and reloading are the app's business, not this window's.
+      const key = e.key.toLowerCase();
+      if (ownWindow && (key === 'f5' || ((e.ctrlKey || e.metaKey) && (key === 'p' || key === 'r')))) {
+        e.preventDefault();
+      }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+    target.addEventListener('keydown', onKeyDown);
+    return () => target.removeEventListener('keydown', onKeyDown);
+  }, [onClose, ownWindow]);
 
   // Global mouse move/up for dragging & resizing the floating window
   useEffect(() => {
@@ -178,7 +192,10 @@ export const FloatingContentEditor: React.FC<FloatingContentEditorProps> = ({
   const textValue = element.text || '';
   const lineCount = textValue ? textValue.split('\n').length : 1;
 
-  const windowStyle: React.CSSProperties = isMaximized
+  const isFixed = isMaximized || ownWindow !== undefined;
+  const windowStyle: React.CSSProperties = ownWindow
+    ? { height: '100vh' }
+    : isMaximized
     ? {
         position: 'fixed',
         inset: '20px',
@@ -196,12 +213,14 @@ export const FloatingContentEditor: React.FC<FloatingContentEditorProps> = ({
   return createPortal(
     <div
       style={windowStyle}
-      className="dtp-no-print flex flex-col bg-slate-900 border border-indigo-500/50 rounded-xl shadow-2xl shadow-black/70 overflow-hidden text-slate-200"
+      className={`dtp-no-print flex flex-col bg-slate-900 overflow-hidden text-slate-200 ${
+        ownWindow ? '' : 'border border-indigo-500/50 rounded-xl shadow-2xl shadow-black/70'
+      }`}
     >
       {/* Draggable Title Bar */}
       <div
         onMouseDown={(e) => {
-          if (e.button !== 0 || isMaximized) return;
+          if (e.button !== 0 || isFixed) return;
           if ((e.target as HTMLElement).closest('button')) return;
           dragStateRef.current = {
             mode: 'move',
@@ -211,13 +230,13 @@ export const FloatingContentEditor: React.FC<FloatingContentEditorProps> = ({
           };
         }}
         className={`flex items-center justify-between px-3 py-2 bg-slate-950 border-b border-slate-800 select-none ${
-          isMaximized ? '' : 'cursor-move'
+          isFixed ? '' : 'cursor-move'
         }`}
       >
         <div className="flex items-center gap-2 min-w-0">
-          <GripHorizontal size={14} className="text-slate-500 shrink-0" />
+          {!ownWindow && <GripHorizontal size={14} className="text-slate-500 shrink-0" />}
           <span className="text-xs font-bold text-slate-100 truncate font-display">
-            {TYPE_TITLES[element.type] || 'コンテンツ編集'}
+            {EDITOR_TITLES[element.type] || 'コンテンツ編集'}
           </span>
           <span className="text-[10px] px-1.5 py-0.5 bg-slate-800 border border-slate-700 rounded font-mono text-indigo-300 uppercase">
             {element.type}
@@ -241,6 +260,19 @@ export const FloatingContentEditor: React.FC<FloatingContentEditorProps> = ({
             <Columns2 size={12} />
             <span>プレビュー</span>
           </button>
+          {onDetach && (
+            <button
+              type="button"
+              onClick={onDetach}
+              className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-semibold transition cursor-pointer border bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200"
+              title="アプリの外にも置ける別ウィンドウで開く"
+            >
+              <ExternalLink size={12} />
+              <span>別ウィンドウ</span>
+            </button>
+          )}
+          {/* A window of its own has the system's buttons for these. */}
+          {!ownWindow && (<>
           <button
             type="button"
             onClick={() => setIsMaximized((v) => !v)}
@@ -257,6 +289,7 @@ export const FloatingContentEditor: React.FC<FloatingContentEditorProps> = ({
           >
             <X size={14} />
           </button>
+          </>)}
         </div>
       </div>
 
@@ -326,7 +359,7 @@ export const FloatingContentEditor: React.FC<FloatingContentEditorProps> = ({
       </div>
 
       {/* Bottom-right resize handle */}
-      {!isMaximized && (
+      {!isFixed && (
         <div
           onMouseDown={(e) => {
             if (e.button !== 0) return;
@@ -347,6 +380,6 @@ export const FloatingContentEditor: React.FC<FloatingContentEditorProps> = ({
         </div>
       )}
     </div>,
-    document.body,
+    (ownWindow ?? window).document.body,
   );
 };

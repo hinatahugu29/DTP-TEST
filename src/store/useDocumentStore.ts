@@ -171,6 +171,8 @@ export interface DocumentState {
   linkingFromId: string | null;
   /** Element whose content editor the inspector should open. */
   contentEditRequest: string | null;
+  /** Element whose content editor is open in a window of its own. */
+  detachedEditorId: string | null;
   zoom: number;
   snapToGrid: boolean;
 
@@ -217,6 +219,7 @@ export interface DocumentState {
   deleteTextStyle: (styleId: string) => void;
 
   setContentEditRequest: (id: string | null) => void;
+  setDetachedEditorId: (id: string | null) => void;
 
   // Actions — Text threads. Those returning a string explain why they did nothing.
   setLinkingFromId: (id: string | null) => void;
@@ -311,6 +314,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
   copiedElements: [],
   linkingFromId: null,
   contentEditRequest: null,
+  detachedEditorId: null,
   zoom: 0.85,
   snapToGrid: true,
 
@@ -499,6 +503,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     })),
 
   setContentEditRequest: (contentEditRequest) => set({ contentEditRequest }),
+  setDetachedEditorId: (detachedEditorId) => set({ detachedEditorId }),
   setLinkingFromId: (linkingFromId) => set({ linkingFromId }),
 
   linkTextFrames: (fromId, toId) => {
@@ -922,6 +927,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       elements: template.pages.flatMap((p) => template.elements(p.id)),
       activePageId: firstPageId(template.pages),
       selectedElementIds: [],
+      // Ids can recur in another document, so its editor must not carry over.
+      detachedEditorId: null,
     }));
   },
 
@@ -937,6 +944,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       textStyles: template.textStyles ?? DEFAULT_TEXT_STYLES,
       activePageId: firstPageId(template.pages),
       selectedElementIds: [],
+      detachedEditorId: null,
     })),
 
   importProjectData: (data) =>
@@ -954,6 +962,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       mergePreviewIndex: 0,
       activePageId: firstPageId(data.pages),
       selectedElementIds: [],
+      detachedEditorId: null,
     })),
 
   clearProject: () =>
