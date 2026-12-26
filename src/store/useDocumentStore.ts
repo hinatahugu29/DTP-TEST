@@ -37,6 +37,7 @@ import {
   followStyleChange,
   supportsTextStyle,
 } from '../utils/textStyles';
+import { prepareElementsForPage } from '../utils/aiClipboard';
 
 export interface HistorySnapshot {
   preset: PagePreset;
@@ -262,6 +263,8 @@ export interface DocumentState {
   loadTemplate: (templateName: string) => void;
   loadUserTemplate: (template: UserTemplate) => void;
   importProjectData: (data: PersistedProjectData) => void;
+  appendElementsToActivePage: (incoming: DTPElement[]) => void;
+  replaceActivePageElements: (incoming: DTPElement[], pageBackgroundColor?: string) => void;
   clearProject: () => void;
 
   // Actions — History
@@ -964,6 +967,40 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       selectedElementIds: [],
       detachedEditorId: null,
     })),
+
+  appendElementsToActivePage: (incoming) =>
+    set((state) => {
+      if (incoming.length === 0) return state;
+      const existingIds = new Set(state.elements.map((el) => el.id));
+      const prepared = prepareElementsForPage(incoming, state.activePageId, existingIds);
+      return {
+        ...pushHistory(state),
+        elements: [...state.elements, ...prepared],
+        selectedElementIds: prepared.map((el) => el.id),
+      };
+    }),
+
+  replaceActivePageElements: (incoming, pageBackgroundColor) =>
+    set((state) => {
+      const removedIds = new Set(
+        state.elements.filter((el) => el.pageId === state.activePageId).map((el) => el.id),
+      );
+      const remaining = removeElements(state.elements, removedIds);
+      const existingIds = new Set(remaining.map((el) => el.id));
+      const prepared = prepareElementsForPage(incoming, state.activePageId, existingIds);
+      const nextPages = pageBackgroundColor
+        ? state.pages.map((p) =>
+            p.id === state.activePageId ? { ...p, backgroundColor: pageBackgroundColor } : p,
+          )
+        : state.pages;
+      return {
+        ...pushHistory(state),
+        pages: nextPages,
+        elements: [...remaining, ...prepared],
+        selectedElementIds: [],
+        detachedEditorId: null,
+      };
+    }),
 
   clearProject: () =>
     set((state) => ({

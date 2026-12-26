@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useDocumentStore } from '../store/useDocumentStore';
 import { createDefaultElement } from '../registry/elementRegistry';
 import { getPageDimensions } from '../utils/geometry';
+import { isDtpClipboardPayload } from '../utils/aiClipboard';
 
 const isTypingInField = () => {
   const activeTag = document.activeElement?.tagName;
@@ -19,7 +20,11 @@ const isTypingInField = () => {
  *   image or insert new)
  * - Global keyboard shortcuts (Delete, Duplicate, Undo, Redo, Group, Select All, Fullscreen)
  */
-export function useGlobalShortcuts(onToggleFullscreen: () => void, onPrint: () => void) {
+export function useGlobalShortcuts(
+  onToggleFullscreen: () => void,
+  onPrint: () => void,
+  onPasteDtpText?: (rawText: string) => void,
+) {
   // 1. Mouse-wheel over number/range inputs
   useEffect(() => {
     const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
@@ -66,6 +71,12 @@ export function useGlobalShortcuts(onToggleFullscreen: () => void, onPrint: () =
       );
       const file = imageItem?.getAsFile();
       if (!file) {
+        const plainText = e.clipboardData?.getData('text/plain') ?? '';
+        if (onPasteDtpText && plainText && isDtpClipboardPayload(plainText)) {
+          e.preventDefault();
+          onPasteDtpText(plainText);
+          return;
+        }
         const state = useDocumentStore.getState();
         if (state.copiedElements.length > 0) {
           e.preventDefault();
@@ -125,7 +136,7 @@ export function useGlobalShortcuts(onToggleFullscreen: () => void, onPrint: () =
       document.removeEventListener('copy', handleCopy);
       document.removeEventListener('paste', handlePaste);
     };
-  }, []);
+  }, [onPasteDtpText]);
 
   // 3. Global keyboard shortcuts
   useEffect(() => {

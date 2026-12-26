@@ -251,7 +251,7 @@ export const ElementContent = React.memo<ElementContentProps>(({
           same as it would on any web page. */}
       {el.type === 'html' && (
         <div
-          className="w-full h-full overflow-auto dtp-custom-html-block"
+          className={`w-full h-full dtp-custom-html-block ${isPrint ? 'overflow-hidden' : 'overflow-auto'}`}
           style={{ zoom: (el.fontSize || 16) / 16, ...(el.color ? { color: el.color } : {}) }}
           dangerouslySetInnerHTML={{
             // Sanitized: this HTML may come from an imported .dtp file authored

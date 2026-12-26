@@ -8,6 +8,8 @@ import { TEMPLATES } from './utils/templates';
 import { PrintDeck } from './components/PrintDeck';
 import { DetachedContentEditor } from './components/DetachedContentEditor';
 import { RestorePointsDialog } from './components/RestorePointsDialog';
+import { AiApplyAction, AiImportDialog } from './components/AiImportDialog';
+import { AI_STANDALONE_GUIDE, serializeProjectForAi } from './utils/aiClipboard';
 import { isTauriRuntime } from './utils/fileOutput';
 import { getSheetLayout } from './utils/printLayout';
 import { loadRestorePoint, saveRestorePoint } from './utils/restorePoints';
@@ -142,6 +144,25 @@ export default function App() {
   const saveErrorWarnedRef = useRef(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [aiImportState, setAiImportState] = useState<{ open: boolean; initialText: string }>({
+    open: false,
+    initialText: '',
+  });
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = useCallback((message: string) => {
+    setToastMessage(message);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMessage(null), 2800);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    },
+    [],
+  );
   useEffect(() => {
     (async () => {
       let saved: PersistedProjectData | null = null;
@@ -235,8 +256,12 @@ export default function App() {
     handleExportAsPNG,
   } = useDocumentExport(keepBeforeImport);
 
+  const handlePasteDtpText = useCallback((rawText: string) => {
+    setAiImportState({ open: true, initialText: rawText });
+  }, []);
+
   // Global keyboard, wheel, and clipboard paste listeners
-  useGlobalShortcuts(handleToggleFullscreen, handlePrintToPDF);
+  useGlobalShortcuts(handleToggleFullscreen, handlePrintToPDF, handlePasteDtpText);
 
   const { width: pageW } = getPageDimensions(preset, isLandscape);
   const sheet = getSheetLayout(preset, isLandscape, printSettings);
@@ -315,6 +340,73 @@ export default function App() {
     }
   }, [clearProject]);
 
+  const handleOpenAiImport = useCallback(async () => {
+    let initialText = '';
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (clip.trim()) initialText = clip;
+    } catch {
+      // Clipboard read permission may be unavailable; user can Ctrl+V inside the dialog.
+    }
+    setAiImportState({ open: true, initialText });
+  }, []);
+
+  const handleApplyAiAction = useCallback(
+    (action: AiApplyAction) => {
+      const store = useDocumentStore.getState();
+      if (action.mode === 'replace-project') {
+        void keepRestorePoint('AI JSON 読み込み前');
+        store.importProjectData(action.data);
+        setAiImportState({ open: false, initialText: '' });
+        setTimeout(() => handleZoomToFit(), 100);
+        showToast(`「${action.data.projectName}」を読み込みました`);
+      } else if (action.mode === 'replace-page') {
+        void keepRestorePoint('AI ページ差し替え前');
+        store.replaceActivePageElements(action.elements, action.pageBackgroundColor);
+        setAiImportState({ open: false, initialText: '' });
+        showToast(`現在のページを ${action.elements.length} 要素で差し替えました`);
+      } else {
+        store.appendElementsToActivePage(action.elements);
+        setAiImportState({ open: false, initialText: '' });
+        showToast(`現在のページに ${action.elements.length} 要素を追加しました`);
+      }
+    },
+    [handleZoomToFit, showToast],
+  );
+
+  const copyTextToClipboard = useCallback(
+    async (text: string, successMessage: string) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(successMessage);
+      } catch {
+        alert('クリップボードへのコピーに失敗しました。ブラウザの権限設定を確認してください。');
+      }
+    },
+    [showToast],
+  );
+
+  const handleCopyProjectForAi = useCallback(() => {
+    const json = serializeProjectForAi(useDocumentStore.getState().getPersistableData());
+    void copyTextToClipboard(json, '現在の文書を AI 用スリム JSON でコピーしました');
+  }, [copyTextToClipboard]);
+
+  const handleCopyActivePageForAi = useCallback(() => {
+    const s = useDocumentStore.getState();
+    const json = serializeProjectForAi(s.getPersistableData(), { onlyPageId: s.activePageId });
+    void copyTextToClipboard(json, '現在のページを AI 用スリム JSON でコピーしました');
+  }, [copyTextToClipboard]);
+
+  const handleCopyAiGuide = useCallback(() => {
+    void copyTextToClipboard(
+      AI_STANDALONE_GUIDE,
+      'AI 用作成ガイド（Skill）をコピーしました。外部AIにそのまま貼り付けて使えます',
+    );
+  }, [copyTextToClipboard]);
+
+  const activePageName =
+    pages.find((p) => p.id === activePageId)?.name ?? '現在のページ';
+
   return (
     <div
       id="dtp-app-root"
@@ -360,6 +452,10 @@ export default function App() {
           zoomToFit={handleZoomToFit}
           saveStatus={saveStatus}
           onShowHistory={() => setHistoryOpen(true)}
+          onOpenAiImport={() => void handleOpenAiImport()}
+          onCopyProjectForAi={handleCopyProjectForAi}
+          onCopyActivePageForAi={handleCopyActivePageForAi}
+          onCopyAiGuide={handleCopyAiGuide}
           onExportJSON={handleExportJSON}
           onImportJSON={handleImportJSON}
           onPrint={handlePrintToPDF}
@@ -473,6 +569,25 @@ export default function App() {
           onSaveNow={() => keepRestorePoint('手動')}
           onClose={() => setHistoryOpen(false)}
         />
+      )}
+
+      {aiImportState.open && (
+        <AiImportDialog
+          initialText={aiImportState.initialText}
+          activePageName={activePageName}
+          onApply={handleApplyAiAction}
+          onClose={() => setAiImportState({ open: false, initialText: '' })}
+        />
+      )}
+
+      {toastMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="dtp-no-print fixed bottom-5 right-5 z-[600] bg-slate-900/95 border border-[#D4AF37]/60 text-slate-100 text-xs font-medium px-4 py-2.5 rounded-lg shadow-xl"
+        >
+          {toastMessage}
+        </div>
       )}
     </div>
   );

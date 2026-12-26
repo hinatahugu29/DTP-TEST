@@ -1,5 +1,8 @@
 import React, { useRef } from 'react';
 import {
+  BookOpen,
+  ClipboardCopy,
+  ClipboardPaste,
   Compass,
   Download,
   FileDown,
@@ -10,10 +13,12 @@ import {
   Grid,
   History,
   Image as ImageIcon,
+  Layers,
   Layout,
   Maximize2,
   Printer,
   Redo2,
+  Sparkles,
   Trash2,
   Undo2,
   ZoomIn,
@@ -42,6 +47,10 @@ interface ToolbarProps {
   zoomToFit: () => void;
   saveStatus: SaveStatus;
   onShowHistory: () => void;
+  onOpenAiImport: () => void;
+  onCopyProjectForAi: () => void;
+  onCopyActivePageForAi: () => void;
+  onCopyAiGuide: () => void;
   onExportJSON: () => void;
   onImportJSON: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onPrint: () => void;
@@ -74,6 +83,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   zoomToFit,
   saveStatus,
   onShowHistory,
+  onOpenAiImport,
+  onCopyProjectForAi,
+  onCopyActivePageForAi,
+  onCopyAiGuide,
   onExportJSON,
   onImportJSON,
   onPrint,
@@ -245,6 +258,39 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         </button>
 
         <div className="flex items-center gap-1.5">
+          <DropdownMenu
+            label="AI連携"
+            icon={<Sparkles size={13} className="text-[#D4AF37]" />}
+            items={[
+              {
+                label: 'クリップボードから読み込む',
+                hint: '外部AIの回答（JSON）を貼り付けて反映します（Ctrl+Vでも自動検知）',
+                icon: <ClipboardPaste size={14} />,
+                onSelect: onOpenAiImport,
+              },
+              {
+                label: '現在の文書をAI用にコピー',
+                hint: 'デフォルト値を省いたスリムな .dtp JSON をコピーします',
+                icon: <ClipboardCopy size={14} />,
+                onSelect: onCopyProjectForAi,
+                separated: true,
+              },
+              {
+                label: '現在のページだけAI用にコピー',
+                hint: 'いま開いているページとマスターだけをスリム JSON でコピー',
+                icon: <Layers size={14} />,
+                onSelect: onCopyActivePageForAi,
+              },
+              {
+                label: 'AI用ガイド（Skill）をコピー',
+                hint: 'ChatGPT / Gemini 等にそのまま渡せる作成ガイド全文をコピー',
+                icon: <BookOpen size={14} />,
+                onSelect: onCopyAiGuide,
+                separated: true,
+              },
+            ]}
+          />
+
           <DropdownMenu
             label="ファイル"
             icon={<FolderOpen size={13} className="text-gray-400" />}
