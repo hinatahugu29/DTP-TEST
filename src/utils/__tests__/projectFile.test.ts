@@ -23,6 +23,14 @@ describe('parseProjectFile', () => {
     expect(parsed?.preset).toBe('A4');
     expect(parsed?.elements).toHaveLength(1);
   });
+
+  it('renames repeated element ids and keeps links on the first one', () => {
+    const second = { ...element, y: 20 };
+    const head = { ...element, id: 'h', nextFrameId: 'e1' };
+    const parsed = parseProjectFile({ pages: [page], elements: [head, element, second] });
+    expect(parsed?.elements.map((el) => el.id)).toEqual(['h', 'e1', 'e1-2']);
+    expect(parsed?.elements[0].nextFrameId).toBe('e1');
+  });
 });
 
 describe('toFileStem', () => {

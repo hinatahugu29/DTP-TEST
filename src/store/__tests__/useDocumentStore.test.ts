@@ -258,4 +258,46 @@ describe('useDocumentStore', () => {
     get().applyTextStyle('style-h1', [tail.id]);
     expect(get().elements.map((el) => el.styleId)).toEqual(['style-h1', 'style-h1']);
   });
+
+  it('brings back the name and print settings when undoing a new document', () => {
+    const get = () => useDocumentStore.getState();
+    get().importProjectData({
+      projectName: '港町だより',
+      preset: 'A4',
+      isLandscape: false,
+      pages: [{ id: 'p1', name: '表紙', backgroundColor: '#ffffff' }],
+      elements: [],
+      variables: {},
+      printSettings: { bleedMm: 3, cropMarks: true },
+    });
+    get().clearProject();
+    expect(get().printSettings).toEqual({ bleedMm: 0, cropMarks: false });
+
+    get().undo();
+    expect(get().projectName).toBe('港町だより');
+    expect(get().printSettings).toEqual({ bleedMm: 3, cropMarks: true });
+
+    get().redo();
+    expect(get().projectName).toBe('新規デザイン');
+    expect(get().printSettings).toEqual({ bleedMm: 0, cropMarks: false });
+  });
+
+  it('records print setting changes as their own undo step', () => {
+    const get = () => useDocumentStore.getState();
+    get().setPrintSettings({ bleedMm: 0, cropMarks: false });
+    resetUpdateBurstForTest();
+    get().setPrintSettings({ bleedMm: 3 });
+    get().undo();
+    expect(get().printSettings.bleedMm).toBe(0);
+  });
+
+  it('repairs repeated element ids in an autosaved document', () => {
+    const el = { id: 'dup', type: 'text' as const, pageId: 'page-1', x: 0, y: 0, width: 10, height: 10, rotation: 0, opacity: 1, locked: false, visible: true };
+    useDocumentStore.getState().hydrateProject({
+      projectName: 'A', preset: 'A4', isLandscape: false,
+      pages: [{ id: 'page-1', name: 'ページ 1', backgroundColor: '#ffffff' }],
+      elements: [el, { ...el, y: 50 }],
+    });
+    expect(useDocumentStore.getState().elements.map((e) => e.id)).toEqual(['dup', 'dup-2']);
+  });
 });

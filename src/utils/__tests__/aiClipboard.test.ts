@@ -385,4 +385,16 @@ describe('aiClipboard', () => {
     useDocumentStore.getState().undo();
     expect(useDocumentStore.getState().elements.filter((e) => e.pageId === 'p1')).toHaveLength(2);
   });
+
+  it('gives repeated ids in a paste distinct new ids', () => {
+    const text = (id: string, y: number) => ({ id, type: 'text', pageId: 'p1', x: 0, y, width: 100, height: 40, text: `${id}@${y}` });
+    const parsed = parseAiClipboardText(JSON.stringify([text('el-1', 0), text('el-1', 100)]));
+    expect(parsed.kind).toBe('elements');
+    if (parsed.kind !== 'elements') return;
+    const prepared = prepareElementsForPage(parsed.elements, 'active-p', new Set(['el-1']));
+    const ids = prepared.map((el) => el.id);
+    expect(new Set(ids).size).toBe(2);
+    expect(ids).not.toContain('el-1');
+    expect(prepared.map((el) => el.text)).toEqual(['el-1@0', 'el-1@100']);
+  });
 });
