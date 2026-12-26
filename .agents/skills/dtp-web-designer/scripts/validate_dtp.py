@@ -1,5 +1,5 @@
 """
-DTP Web Designer (.dtp) ファイル検証スクリプト
+MarkPress (.dtp) ファイル検証スクリプト
 使い方: py validate_dtp.py <path/to/file.dtp>
 """
 

@@ -1,6 +1,6 @@
 # `.dtp` ファイル詳細スキーマ仕様
 
-DTP Web Designer の `parseProjectFile`（`src/utils/projectFile.ts`）および `src/types.ts` に準拠した完全仕様です。
+MarkPress の `parseProjectFile`（`src/utils/projectFile.ts`）および `src/types.ts` に準拠した完全仕様です。
 
 ---
 

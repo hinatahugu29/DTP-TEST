@@ -1,13 +1,13 @@
-# DTP Web Designer — 技術・機能仕様書
+# MarkPress — 技術・機能仕様書
 
 ## 1. 概要
 
-DTP Web Designer は、ブラウザ（および Tauri 製デスクトップアプリ）上で動作する
+MarkPress は、ブラウザ（および Tauri 製デスクトップアプリ）上で動作する
 ドラッグ&ドロップ式の DTP（組版）ツール。テキスト、Markdown、LaTeX 数式、生 HTML、
 画像、図形、Mermaid 図といった多様な要素を自由配置し、A4・はがき・名刺などの
 ページプリセット上でレイアウトを組み、高品質な PDF / PNG として書き出せる。
 
-- **productName**: `dtp-web-designer`（Tauri identifier: `com.dtp-web-designer.app`。バージョンは `package.json` に一元化）
+- **productName**: `MarkPress`（Tauri identifier: `com.dtp-web-designer.app` ※既存データ互換維持。バージョンは `package.json` に一元化）
 - 対象: 学術 CV・イベントフライヤー・名刺・メニュー表・学会ポスター・ZINE・企画提案書など
 
 ## 2. 技術スタック

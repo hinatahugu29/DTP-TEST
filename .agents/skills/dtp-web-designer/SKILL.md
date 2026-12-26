@@ -1,14 +1,14 @@
 ---
 name: dtp-web-designer
 description: >-
-  DTP Web Designer で開ける .dtp プロジェクトファイル（JSON形式）を設計・生成するスキル。
+  MarkPress（略称：MPress）で開ける .dtp プロジェクトファイル（JSON形式）を設計・生成するスキル。
   企画書・報告書・チラシ・フライヤー・名刺・名札・会報・縦書き読み物・学会資料などを
-  DTP Web Designer 向けに作成・編集・レイアウト調整したいときに使用する。
+  MarkPress 向けに作成・編集・レイアウト調整したいときに使用する。
 ---
 
-# DTP Web Designer ファイル作成スキル
+# MarkPress ファイル作成スキル
 
-このスキルは、**DTP Web Designer**（`dtp-web-designer`）でそのまま開いて編集・PDF/PNG書き出しできる `.dtp` ファイル（UTF-8 JSON）を、最初から整った体裁で生成するためのガイドです。
+このスキルは、**MarkPress**（略称：`MPress`）でそのまま開いて編集・PDF/PNG書き出しできる `.dtp` ファイル（UTF-8 JSON）を、最初から整った体裁で生成するためのガイドです。
 
 ---
 

@@ -108,6 +108,6 @@ export const buildNotices = (root) => {
   const sections = [...groups.values()].map(({ text, users }) => `${line}\n${[...users].sort().join('\n')}\n${line}\n\n${text}\n`);
   return {
     count: packages.length,
-    text: `DTP Web Designer includes the third-party software and fonts below, some of\nwhich is only used to build it. Each part is under its own license.\n\n${sections.join('\n\n')}`,
+    text: `MarkPress includes the third-party software and fonts below, some of\nwhich is only used to build it. Each part is under its own license.\n\n${sections.join('\n\n')}`,
   };
 };

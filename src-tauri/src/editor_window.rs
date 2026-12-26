@@ -56,7 +56,7 @@ fn create_editor_window(
         WebviewUrl::External("about:blank".parse().expect("a valid address")),
     )
     .window_features(features)
-    .title("DTP Web Designer")
+    .title("MarkPress")
     .theme(Some(Theme::Dark))
     .min_inner_size(480.0, 320.0)
     .on_document_title_changed(|window, title| {

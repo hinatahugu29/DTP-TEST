@@ -60,7 +60,7 @@ export function useGlobalShortcuts(
       e.preventDefault();
       state.copySelected();
       const text = useDocumentStore.getState().copiedElements.map((el) => el.text).filter(Boolean).join('\n\n');
-      e.clipboardData.setData('text/plain', text || 'DTP Web Designer');
+      e.clipboardData.setData('text/plain', text || 'MarkPress');
     };
 
     const handlePaste = (e: ClipboardEvent) => {

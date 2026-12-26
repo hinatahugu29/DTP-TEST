@@ -185,7 +185,7 @@ export const diagnoseElements = (
 
 export const buildAiFixPrompt = (errorMessage: string): string =>
   [
-    '先ほどの .dtp JSON を DTP Web Designer に読み込んだところ、以下のエラーが発生しました。',
+    '先ほどの .dtp JSON を MarkPress に読み込んだところ、以下のエラーが発生しました。',
     `エラー内容: ${errorMessage}`,
     '',
     'ガイドの仕様に従って修正し、省略（...）やコメントを含まない完全で有効な JSON のみを ```json コードブロックで再出力してください。',
@@ -278,7 +278,7 @@ export const parseAiClipboardText = (raw: string): AiParseResult => {
 
   const message = lastJsonError
     ? `JSON を解析できませんでした（${lastJsonError}）。末尾カンマやクォートのエスケープ漏れを確認してください。`
-    : 'DTP Web Designer 形式の JSON（pages と elements、または要素配列）が見つかりませんでした。';
+    : 'MarkPress 形式の JSON（pages と elements、または要素配列）が見つかりませんでした。';
   return {
     kind: 'error',
     message,

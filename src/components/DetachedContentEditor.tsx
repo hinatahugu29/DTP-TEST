@@ -48,7 +48,7 @@ export const DetachedContentEditor: React.FC = () => {
     if (!isOpen) closeEditorWindow();
     // The element was deleted, or its creation undone.
     else if (!title) setElementId(null);
-    else getEditorWindow()!.document.title = `${title} - DTP Web Designer`;
+    else getEditorWindow()!.document.title = `${title} - MarkPress`;
   }, [isOpen, title, setElementId]);
 
   const target = getEditorWindow();

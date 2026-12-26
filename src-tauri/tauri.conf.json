@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "dtp-web-designer",
+  "productName": "MarkPress",
   "version": "../package.json",
   "identifier": "com.dtp-web-designer.app",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "DTP Web Designer",
+        "title": "MarkPress",
         "create": false,
         "width": 1440,
         "height": 900,

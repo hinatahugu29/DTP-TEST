@@ -161,7 +161,7 @@ export function useDocumentExport(onBeforeImport: () => void) {
           useDocumentStore.getState().importProjectData(project);
           alert('プロジェクトのインポートに成功しました！');
         } else {
-          alert('無効なファイル形式です。DTP Web Designerのプロジェクトファイルを選択してください。');
+          alert('無効なファイル形式です。MarkPress のプロジェクトファイル（.dtp）を選択してください。');
         }
       } catch {
         alert('ファイルの読み込み中にエラーが発生しました。');
@@ -289,7 +289,7 @@ export function useDocumentExport(onBeforeImport: () => void) {
           pdf.setProperties({
             title: fileName.replace(/\.pdf$/i, '') || projectName,
             subject: projectName,
-            creator: 'DTP Web Designer',
+            creator: 'MarkPress',
           });
           return new Uint8Array(pdf.output('arraybuffer') as ArrayBuffer);
         },

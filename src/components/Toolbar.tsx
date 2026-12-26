@@ -119,8 +119,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             <Compass size={18} className="animate-pulse" />
           </div>
           <div>
-            <span className="hidden 2xl:inline whitespace-nowrap font-display font-light text-sm tracking-widest uppercase text-white">
-              DTP <span className="font-bold text-[#D4AF37]">WEB DESIGNER</span>
+            <span className="hidden xl:inline whitespace-nowrap font-display font-light text-sm tracking-widest uppercase text-white">
+              MARK <span className="font-bold text-[#D4AF37]">PRESS</span>
             </span>
             <span className="text-[10px] block text-gray-500 font-mono">v{__APP_VERSION__}</span>
           </div>

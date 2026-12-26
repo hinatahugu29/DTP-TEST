@@ -46,7 +46,7 @@ const sampleProject = {
 
 describe('aiClipboard', () => {
   it('bundles the standalone AI guide via Vite raw import', () => {
-    expect(AI_STANDALONE_GUIDE).toContain('DTP Web Designer');
+    expect(AI_STANDALONE_GUIDE).toContain('MarkPress');
     expect(AI_STANDALONE_GUIDE).toContain('projectName');
   });
 
