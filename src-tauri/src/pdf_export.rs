@@ -1,6 +1,8 @@
 //! Direct vector PDF export: asks WebView2 to print the page to a file, which
 //! keeps text selectable without going through the system print dialog.
 
+use tauri_plugin_fs::FsExt;
+
 /// Print the current document (its `@media print` view) to `path`.
 /// The page size is given in inches and must match the CSS `@page` size.
 #[tauri::command(async)]
@@ -15,6 +17,11 @@ pub fn print_to_pdf(
         .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"));
     if !is_pdf {
         return Err("保存先には .pdf ファイルを指定してください。".into());
+    }
+    // Only a file the user picked in the save dialog, which adds it to the
+    // file system scope. Without this the page could overwrite any PDF.
+    if !window.fs_scope().is_allowed(&path) {
+        return Err("保存先はダイアログで選んだファイルに限られます。".into());
     }
     platform::print_to_pdf(window, path, width_in, height_in)
 }

@@ -32,6 +32,7 @@ const isSameDocument = (a: PersistedProjectData, b: PersistedProjectData): boole
   a.elements === b.elements &&
   a.variables === b.variables &&
   a.textStyles === b.textStyles &&
+  a.printSettings === b.printSettings &&
   a.preset === b.preset &&
   a.isLandscape === b.isLandscape &&
   a.projectName === b.projectName;

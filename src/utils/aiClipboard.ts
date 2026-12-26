@@ -2,7 +2,7 @@ import standaloneGuide from '../../docs/dtp-web-designer-skill-standalone.md?raw
 import { DTPElement, ElementType, PRESETS } from '../types';
 import type { PersistedProjectData } from '../store/useDocumentStore';
 import { getPageDimensions } from './geometry';
-import { parseProjectFile } from './projectFile';
+import { dedupeElementIds, parseProjectFile } from './projectFile';
 import { repairThreads } from './threads';
 
 export const AI_STANDALONE_GUIDE: string = standaloneGuide;
@@ -329,14 +329,16 @@ export const prepareElementsForPage = (
     return next;
   };
 
-  for (const el of incoming) {
+  // Repeated ids inside the paste would map to one new id and collide.
+  const unique = dedupeElementIds(incoming);
+  for (const el of unique) {
     idMap.set(el.id, allocateId(el.id));
     if (el.groupId && !groupMap.has(el.groupId)) {
       groupMap.set(el.groupId, `grp-ai-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`);
     }
   }
 
-  const remapped = incoming.map((el) => ({
+  const remapped = unique.map((el) => ({
     ...el,
     id: idMap.get(el.id) ?? el.id,
     pageId: targetPageId,

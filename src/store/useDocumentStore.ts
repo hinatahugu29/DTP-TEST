@@ -15,6 +15,7 @@ import { getPageDimensions } from '../utils/geometry';
 import { TEMPLATES } from '../utils/templates';
 import { UserTemplate } from '../utils/projectStorage';
 import { renameVariableTokens } from '../utils/variables';
+import { dedupeElementIds } from '../utils/projectFile';
 import {
   cutThreadAfter,
   detachFrame,
@@ -40,6 +41,10 @@ import {
 import { prepareElementsForPage } from '../utils/aiClipboard';
 
 export interface HistorySnapshot {
+  // Name and print settings are part of the document: undoing "new" or "open"
+  // must bring back the bleed and crop marks along with the elements.
+  projectName: string;
+  printSettings: PrintSettings;
   preset: PagePreset;
   isLandscape: boolean;
   pages: Page[];
@@ -85,6 +90,8 @@ const MAX_HISTORY = 50;
 // the live document. Deep-copying here would duplicate every embedded base64
 // image on each history entry.
 const takeSnapshot = (state: HistorySnapshot): HistorySnapshot => ({
+  projectName: state.projectName,
+  printSettings: state.printSettings,
   preset: state.preset,
   isLandscape: state.isLandscape,
   pages: state.pages,
@@ -336,7 +343,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       preset: data.preset || 'A4',
       isLandscape: data.isLandscape ?? false,
       pages: data.pages?.length ? data.pages : [{ id: 'page-1', name: 'ページ 1', backgroundColor: '#ffffff' }],
-      elements: repairThreads(data.elements || []),
+      // Autosaves from before the id fix may hold repeated ids; repair them once.
+      elements: repairThreads(dedupeElementIds(data.elements || [])),
       variables: data.variables ? { ...data.variables } : {},
       textStyles: data.textStyles ?? DEFAULT_TEXT_STYLES,
       printSettings: { ...DEFAULT_PRINT_SETTINGS, ...data.printSettings },
@@ -353,7 +361,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 
   markHydrated: () => set({ hydrated: true }),
 
-  setProjectName: (projectName) => set({ projectName }),
+  setProjectName: (projectName) =>
+    set((state) => ({ ...beginBurstHistory(state), projectName })),
 
   setPreset: (preset) =>
     set((state) => ({
@@ -584,7 +593,10 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     ),
 
   setPrintSettings: (settings) =>
-    set((state) => ({ printSettings: { ...state.printSettings, ...settings } })),
+    set((state) => ({
+      ...beginBurstHistory(state),
+      printSettings: { ...state.printSettings, ...settings },
+    })),
 
   setMergeData: (mergeData) => set({ mergeData, mergePreviewIndex: 0 }),
 
@@ -1034,6 +1046,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       return {
         past: newPast,
         future: [currentSnapshot, ...state.future],
+        projectName: previous.projectName,
+        printSettings: previous.printSettings,
         preset: previous.preset,
         isLandscape: previous.isLandscape,
         pages: previous.pages,
@@ -1060,6 +1074,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       return {
         past: [...state.past, currentSnapshot],
         future: newFuture,
+        projectName: next.projectName,
+        printSettings: next.printSettings,
         preset: next.preset,
         isLandscape: next.isLandscape,
         pages: next.pages,
