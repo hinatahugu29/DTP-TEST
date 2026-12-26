@@ -3,7 +3,6 @@ import {
   BookOpen,
   ClipboardCopy,
   ClipboardPaste,
-  Compass,
   Download,
   FileDown,
   FileImage,
@@ -26,6 +25,7 @@ import {
 } from 'lucide-react';
 import { DropdownMenu } from './DropdownMenu';
 import { PagePreset, PRESETS } from '../types';
+import markPressLogo from '../assets/logo.png';
 
 export type SaveStatus = 'saved' | 'saving' | 'error';
 
@@ -115,9 +115,11 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       {/* Brand & Project Name */}
       <div className="flex items-center gap-3 w-full md:w-auto justify-between md:justify-start">
         <div className="flex items-center gap-2">
-          <div className="bg-[#D4AF37]/10 p-1.5 rounded-lg text-[#D4AF37] border border-[#D4AF37]/30 shadow-md shadow-black/40">
-            <Compass size={18} className="animate-pulse" />
-          </div>
+          <img
+            src={markPressLogo}
+            alt="MarkPress"
+            className="w-8 h-8 rounded-lg shadow-md shadow-black/40 border border-[#D4AF37]/30 object-contain shrink-0"
+          />
           <div>
             <span className="hidden xl:inline whitespace-nowrap font-display font-light text-sm tracking-widest uppercase text-white">
               MARK <span className="font-bold text-[#D4AF37]">PRESS</span>
