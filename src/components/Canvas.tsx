@@ -15,6 +15,7 @@ import {
   snapResizedEdges,
 } from '../utils/geometry';
 import { DRAG_THRESHOLD, ignoreLinks, LEFT_HELD, MIDDLE_HELD } from '../utils/mouse';
+import { focusOwnsArrowKeys } from '../utils/keyboard';
 import { zoomByWheel } from '../utils/zoom';
 import { Guide, nearestLine, snapLines, snapMove } from '../utils/snapping';
 import { Move, RotateCcw, Lock } from 'lucide-react';
@@ -202,14 +203,8 @@ export const Canvas: React.FC<CanvasProps> = ({
   } | null>(null);
 
   useEffect(() => {
-    const isTyping = () => {
-      const el = document.activeElement;
-      return el?.tagName === 'INPUT' || el?.tagName === 'TEXTAREA'
-        || el?.getAttribute('contenteditable') === 'true';
-    };
-
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && !isTyping()) {
+      if (e.code === 'Space' && !focusOwnsArrowKeys()) {
         // Stop Space from scrolling the viewport while it acts as a modifier.
         e.preventDefault();
         setIsSpaceHeld(true);
@@ -537,9 +532,7 @@ export const Canvas: React.FC<CanvasProps> = ({
       // by element boxes (a text frame's empty padding still belongs to the
       // frame), so clicking "nothing" often isn't actually possible — this is
       // the reliable way out without hunting for a gap or leaving the page.
-      const typing = document.activeElement?.tagName === 'INPUT'
-        || document.activeElement?.tagName === 'TEXTAREA'
-        || document.activeElement?.getAttribute('contenteditable') === 'true';
+      const typing = focusOwnsArrowKeys();
 
       if (e.key === 'Escape' && !typing) {
         if (linkingFromId) {
