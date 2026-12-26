@@ -9,6 +9,6 @@
     "core:default",
     "dialog:default",
     "fs:default",
-    "fs:write-all"
+    "fs:allow-write-file"
   ]
 }
