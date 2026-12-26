@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { DropdownMenu } from './DropdownMenu';
 import { PagePreset, PRESETS } from '../types';
+import { isTauriRuntime } from '../utils/fileOutput';
 import markPressLogo from '../assets/logo.png';
 
 export type SaveStatus = 'saved' | 'saving' | 'error';
@@ -106,36 +107,43 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onToggleFullscreen,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const isDesktop = isTauriRuntime();
 
   return (
     <header 
       id="dtp-toolbar" 
       className="dtp-no-print bg-[#161616] border-b border-[#2A2A2A] text-gray-200 px-4 py-2.5 flex flex-col lg:flex-row items-center justify-between gap-3 select-none"
     >
-      {/* Brand & Project Name */}
+      {/* Brand (browser only) & Project Name */}
       <div className="flex items-center gap-3 w-full md:w-auto justify-between md:justify-start">
-        <div className="flex items-center gap-2">
-          <img
-            src={markPressLogo}
-            alt="MarkPress"
-            className="w-8 h-8 rounded-lg shadow-md shadow-black/40 border border-[#D4AF37]/30 object-contain shrink-0"
-          />
-          <div>
-            <span className="hidden xl:inline whitespace-nowrap font-display font-light text-sm tracking-widest uppercase text-white">
-              MARK <span className="font-bold text-[#D4AF37]">PRESS</span>
-            </span>
-            <span className="text-[10px] block text-gray-500 font-mono">v{__APP_VERSION__}</span>
-          </div>
-        </div>
+        {!isDesktop && (
+          <>
+            <div className="flex items-center gap-2">
+              <img
+                src={markPressLogo}
+                alt="MarkPress"
+                className="w-7 h-7 rounded object-contain shrink-0"
+              />
+              <div>
+                <span className="hidden xl:inline whitespace-nowrap font-display font-light text-sm tracking-widest uppercase text-white">
+                  MARK <span className="font-bold text-[#D4AF37]">PRESS</span>
+                </span>
+                <span className="text-[10px] block text-gray-500 font-mono">v{__APP_VERSION__}</span>
+              </div>
+            </div>
 
-        <div className="h-4 w-[1px] bg-[#2A2A2A] hidden md:block"></div>
+            <div className="h-4 w-[1px] bg-[#2A2A2A] hidden md:block"></div>
+          </>
+        )}
 
         {/* Project Title Input */}
         <input
           type="text"
           value={projectName}
           onChange={(e) => setProjectName(e.target.value)}
-          className="bg-[#222] border border-[#333] hover:border-[#D4AF37]/50 focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37]/50 rounded px-2.5 py-1 text-xs font-medium text-gray-200 focus:outline-none transition w-36 xl:w-44 text-ellipsis"
+          className={`bg-[#222] border border-[#333] hover:border-[#D4AF37]/50 focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37]/50 rounded px-2.5 py-1 text-xs font-medium text-gray-200 focus:outline-none transition text-ellipsis ${
+            isDesktop ? 'w-44 xl:w-56' : 'w-36 xl:w-44'
+          }`}
           placeholder="プロジェクト名を入力..."
           title="クリックしてプロジェクト名を変更"
         />
@@ -146,6 +154,14 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         >
           {SAVE_STATUS[saveStatus].label}
         </span>
+        {isDesktop && (
+          <span
+            className="hidden 2xl:inline text-[10px] text-gray-600 font-mono whitespace-nowrap"
+            title={`MarkPress v${__APP_VERSION__}`}
+          >
+            v{__APP_VERSION__}
+          </span>
+        )}
       </div>
 
       {/* Page Layout Controls */}
