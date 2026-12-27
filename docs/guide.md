@@ -35,6 +35,8 @@ MarkPress の使い方を、紙面づくりの順に説明します。画像は�
 
 手早く雰囲気をつかむなら、[`docs/samples/minatomachi-dayori.dtp`](samples/minatomachi-dayori.dtp) を「ファイル」→「開く」で読み込んでください。このガイドの画像はこの作例のものです。
 
+ほかにも [`docs/samples/`](samples/) に、はがき（[`tenrankai-hagaki.dtp`](samples/tenrankai-hagaki.dtp)）、正方形 ZINE（[`kisetsu-no-coffee-zine.dtp`](samples/kisetsu-no-coffee-zine.dtp)）、A4横ポスター（[`suiri-workshop-poster.dtp`](samples/suiri-workshop-poster.dtp)）、縦書き修了証書（[`shuryosho.dtp`](samples/shuryosho.dtp)）、Letter パンフレット（[`harbor-jazz-program.dtp`](samples/harbor-jazz-program.dtp)）、名札（[`nafuda.dtp`](samples/nafuda.dtp)）の作例を用意しています。
+
 ### テンプレートから始める
 
 <img src="images/templates.png" alt="テンプレートのタブ" width="320">
@@ -184,7 +186,7 @@ Markdown で使えるのは、見出し、太字、斜体、コード、リン�
 
 ![名札に、CSVの1件目の氏名と所属が表示されている](images/merge.png)
 
-名札や宛名のように、1件ごとに中身だけが違うものを、まとめて作れます。[`nafuda.dtp`](samples/nafuda.dtp) と [`nafuda.csv`](samples/nafuda.csv) で試せます。
+名札や宛名、証書のように、1件ごとに中身だけが違うものを、まとめて作れます。[`nafuda.dtp`](samples/nafuda.dtp)＋[`nafuda.csv`](samples/nafuda.csv)（名札）、[`tenrankai-hagaki.dtp`](samples/tenrankai-hagaki.dtp)＋[`tenrankai-atesaki.csv`](samples/tenrankai-atesaki.csv)（はがき宛名）、[`shuryosho.dtp`](samples/shuryosho.dtp)＋[`shuryosho.csv`](samples/shuryosho.csv)（修了証書）で試せます。
 
 1. 1行目に項目名、2行目以降にデータを書いた CSV を用意します。Excel で保存した CSV も読めます。
 
