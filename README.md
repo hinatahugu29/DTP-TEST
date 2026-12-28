@@ -11,7 +11,17 @@
 
 ![作例「港町だより」の3ページ。縦書きの読みもの、表、数式、フローチャートを含む](docs/images/sample-pages.png)
 
-上の3ページは、このアプリだけで作った作例です。[`docs/samples/minatomachi-dayori.dtp`](docs/samples/minatomachi-dayori.dtp) をアプリの「ファイル」→「開く」で読み込むと、実際に触って確かめられます。
+上の3ページは、このアプリだけで作った作例です。[`docs/samples/`](docs/samples/) には、用紙サイズや機能ごとのサンプルファイル一式が入っています。アプリの「ファイル」→「開く」で `.dtp` ファイルを読み込むと、実際に触って確かめられます。
+
+| サンプル | 用紙 | 試せる主な機能 |
+|---|---|---|
+| [`minatomachi-dayori.dtp`](docs/samples/minatomachi-dayori.dtp) | A4 縦（3P＋マスター） | 縦書き・ルビ・枠の連結、回り込み、Markdown 表、LaTeX、Typst、Mermaid |
+| [`tenrankai-hagaki.dtp`](docs/samples/tenrankai-hagaki.dtp) / [`tenrankai-atesaki.csv`](docs/samples/tenrankai-atesaki.csv) | はがき（両面2P） | 宛名の縦書き差し込み印刷、塗り足し 3mm・トンボ付きの通信面 |
+| [`kisetsu-no-coffee-zine.dtp`](docs/samples/kisetsu-no-coffee-zine.dtp) | 正方形（3P＋マスター） | 2段組み、円形への回り込み、数式入りレシピ表、Mermaid、グループ化スタンプ |
+| [`suiri-workshop-poster.dtp`](docs/samples/suiri-workshop-poster.dtp) | A4 横（1P） | 3段ポスター構成、LaTeX 数式、Typst 表、SVG 波形図、Mermaid 図 |
+| [`shuryosho.dtp`](docs/samples/shuryosho.dtp) / [`shuryosho.csv`](docs/samples/shuryosho.csv) | A4 縦（1P） | 縦書きの修了証書・飾り枠・印影、CSV による複数名の一括発行 |
+| [`harbor-jazz-program.dtp`](docs/samples/harbor-jazz-program.dtp) | Letter 縦（2P＋マスター） | 和欧混植パンフレット、ページをまたぐ横書き連結、塗り足し・トンボ |
+| [`nafuda.dtp`](docs/samples/nafuda.dtp) / [`nafuda.csv`](docs/samples/nafuda.csv) | 名刺（1P） | イベント名札のシンプルな CSV 差し込み印刷 |
 
 ## 特徴
 
