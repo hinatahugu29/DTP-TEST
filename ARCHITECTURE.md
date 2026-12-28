@@ -189,6 +189,8 @@ dtp-web-designer/
 公開用のインストーラーは、`npx tauri build` ではなく必ず `npm run tauri build` で作る。
 - 依存パッケージとフォントのライセンス文を集め（`scripts/notices.mjs`）、`THIRD-PARTY-NOTICES.txt` として
   `LICENSE.txt` とともに同梱する。ライセンス文を用意できない部品があればビルドを止める
+- MSI の `upgradeCode` は旧名「dtp-web-designer」のときの値に固定してある。変えると、旧版を残したまま
+  別のアプリとして入る。EXE（NSIS）は製品名で見分けるため、旧名の版は上書きされない
 - 実行ファイルに埋め込まれるソースのパスを置き換え、ビルドした人のフォルダ名を残さない。
   ビルド後に調べ、ホームフォルダのパスが残っていればエラーにする
 

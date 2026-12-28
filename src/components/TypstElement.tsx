@@ -110,10 +110,12 @@ export const TypstElement: React.FC<TypstElementProps> = ({
     );
   }
 
+  // The picture ends exactly at the content, through the middle of a line drawn
+  // along its edge, so let the other half show too.
   return (
     <div
       data-pending={pending}
-      className="w-full [&>svg]:w-full [&>svg]:h-auto [&>svg]:block"
+      className="w-full [&>svg]:w-full [&>svg]:h-auto [&>svg]:block [&>svg]:overflow-visible"
       dangerouslySetInnerHTML={{ __html: svg }}
     />
   );
