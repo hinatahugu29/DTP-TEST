@@ -7,17 +7,13 @@ import { join } from '@tauri-apps/api/path';
 import { useDocumentStore } from '../store/useDocumentStore';
 import { downloadInBrowser, isTauriRuntime, saveSingleFile, toFileStem } from '../utils/fileOutput';
 import { parseProjectFile } from '../utils/projectFile';
+import { createPageCapture } from '../utils/pageCapture';
 import { getSheetLayout } from '../utils/printLayout';
-
-// Loaded on first export to keep startup light.
-// html2canvas-pro: maintained fork that parses modern CSS colors (oklch/lab/
-// color()) which Tailwind v4 emits and the original html2canvas cannot handle.
-const loadHtml2Canvas = async () => (await import('html2canvas-pro')).default;
 
 /**
  * Prepare the hidden print deck (#dtp-print-container) for raster capture:
- * move it on-screen but off-viewport so html2canvas can lay it out and measure
- * real page sizes. Returns a cleanup function that restores it.
+ * move it on-screen but off-viewport so that it is laid out and has real page
+ * sizes. Returns a cleanup function that restores it.
  */
 const preparePrintCapture = (): (() => void) => {
   const container = document.getElementById('dtp-print-container') as HTMLElement | null;
@@ -30,41 +26,6 @@ const preparePrintCapture = (): (() => void) => {
     container.setAttribute('style', prevStyle);
     container.classList.add('hidden');
   };
-};
-
-/**
- * html2canvas draws vertical text with overlapping characters. Its SVG-based
- * mode gets it right but can't load the bundled web fonts, so only the vertical
- * text itself goes through that mode and is swapped for the resulting picture.
- */
-const rasterizeVerticalText = async (pageEl: HTMLElement, scale: number): Promise<() => void> => {
-  const html2canvas = await loadHtml2Canvas();
-  const restore: (() => void)[] = [];
-  for (const node of pageEl.querySelectorAll<HTMLElement>('[data-vertical-text]')) {
-    // That mode draws nothing for elements far off-screen, where the deck is
-    // parked, so capture a copy placed behind the editor instead.
-    const copy = node.cloneNode(true) as HTMLElement;
-    copy.style.cssText += `;position:fixed;left:0;top:0;z-index:-1;width:${node.offsetWidth}px;height:${node.offsetHeight}px;`;
-    document.body.append(copy);
-    const canvas = await html2canvas(copy, {
-      foreignObjectRendering: true,
-      backgroundColor: null,
-      logging: false,
-      scale,
-    }).finally(() => copy.remove());
-    const image = new Image();
-    image.src = canvas.toDataURL('image/png');
-    image.style.cssText = `width:${node.offsetWidth}px;height:${node.offsetHeight}px;display:block;max-width:none;`;
-    await image.decode();
-    node.before(image);
-    const { display } = node.style;
-    node.style.display = 'none';
-    restore.push(() => {
-      image.remove();
-      node.style.display = display;
-    });
-  }
-  return () => restore.forEach((undo) => undo());
 };
 
 /** Wait until everything in the print deck has actually been drawn. */
@@ -251,26 +212,20 @@ export function useDocumentExport(onBeforeImport: () => void) {
     try {
       const { sheetMmW: pdfW, sheetMmH: pdfH } = currentSheet();
 
-      const [html2canvas, { jsPDF }] = await Promise.all([loadHtml2Canvas(), import('jspdf')]);
+      // Loaded on first export to keep startup light.
+      const { jsPDF } = await import('jspdf');
       const pdf = new jsPDF({
         orientation: pdfW > pdfH ? 'landscape' : 'portrait',
         unit: 'mm',
         format: [pdfW, pdfH],
       });
 
-      const pageContainers = document.querySelectorAll('.dtp-printable-page');
+      const pageContainers = document.querySelectorAll<HTMLElement>('.dtp-printable-page');
+      const capturePage = await createPageCapture(pageContainers);
 
       for (let i = 0; i < pageContainers.length; i++) {
         setExportProgress(`ページ ${i + 1} / ${pageContainers.length} を処理中...`);
-        const el = pageContainers[i] as HTMLElement;
-
-        const restoreText = await rasterizeVerticalText(el, 2.5);
-        const canvas = await html2canvas(el, {
-          scale: 2.5,
-          useCORS: true,
-          logging: false,
-          backgroundColor: '#ffffff',
-        }).finally(restoreText);
+        const canvas = await capturePage(pageContainers[i], { scale: 2.5 });
 
         const imgData = canvas.toDataURL('image/jpeg', 0.95);
         if (i > 0) pdf.addPage();
@@ -304,31 +259,22 @@ export function useDocumentExport(onBeforeImport: () => void) {
     const { offset, pageW, pageH } = currentSheet();
     const cleanup = preparePrintCapture();
     try {
-      const pageContainers = document.querySelectorAll('.dtp-printable-page');
+      const pageContainers = document.querySelectorAll<HTMLElement>('.dtp-printable-page');
 
       // Browsers can't write into a folder; each page is downloaded instead.
       const dir = isTauriRuntime()
         ? await open({ directory: true, title: 'PNG画像の保存先フォルダを選択' })
         : null;
       if (isTauriRuntime() && !dir) return;
-      const html2canvas = await loadHtml2Canvas();
+      const capturePage = await createPageCapture(pageContainers);
 
       for (let i = 0; i < pageContainers.length; i++) {
         setExportProgress(`ページ ${i + 1} / ${pageContainers.length} を処理中...`);
-        const el = pageContainers[i] as HTMLElement;
-
-        const restoreText = await rasterizeVerticalText(el, 2);
-        const canvas = await html2canvas(el, {
+        const canvas = await capturePage(pageContainers[i], {
           scale: 2,
-          useCORS: true,
-          logging: false,
-          backgroundColor: '#ffffff',
           // Just the finished page, without bleed and crop marks.
-          x: offset,
-          y: offset,
-          width: pageW,
-          height: pageH,
-        }).finally(restoreText);
+          area: { x: offset, y: offset, width: pageW, height: pageH },
+        });
 
         const blob: Blob = await new Promise((resolve, reject) =>
           canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/png'),

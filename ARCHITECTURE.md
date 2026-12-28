@@ -20,7 +20,7 @@ MarkPress は、ブラウザ（および Tauri 製デスクトップアプリ）
 | デスクトップ化 | Tauri v2（`src-tauri/`, Rust） |
 | 数式レンダリング | KaTeX |
 | 図表レンダリング | Mermaid |
-| PDF/PNG 生成 | `jspdf` + `html2canvas-pro`（Tailwind v4 の `oklch()`/`lab()`/`color()` 系 CSS カラーをパースできる保守フォーク） |
+| PDF/PNG 生成 | `jspdf` + ブラウザ自身の描画（`utils/pageCapture.ts`。ページのHTMLをSVG画像に包んで描く） |
 | アイコン | `lucide-react` |
 | フォント | `@fontsource/*`（Inter, Playfair Display, Cormorant Garamond, JetBrains Mono, Space Grotesk） |
 
@@ -175,7 +175,7 @@ dtp-web-designer/
   0. デスクトップ版: WebView2 の PrintToPdf でベクターPDFを直接保存（`src-tauri/src/pdf_export.rs`）
   1. `window.print()` を用いたブラウザネイティブ印刷 → ベクターPDF（印刷用の
      隠しDOM `#dtp-print-container` を `@media print` で表示、編集UIは非表示）
-  2. `html2canvas-pro` でページをラスタライズ（2.5倍密度）し `jspdf` でPDF合成する
+  2. `utils/pageCapture.ts` でページをラスタライズ（2.5倍密度）し `jspdf` でPDF合成する
      直接エクスポート（進捗表示・エラーハンドリング付き）
 - **PNG書き出し**: 各ページを2倍密度でラスタライズし、ページごとに個別PNGとして
   ダウンロード
@@ -208,7 +208,7 @@ npm run tauri build    # デスクトップアプリ（EXE/インストーラー
 
 - Typst 要素の組版は Rust 側で行うため、ブラウザ実行時は表示できない。
 - 「PDF（画像）」は文字を選択できない（必要ならデスクトップ版の「PDF」か「印刷」を使う）。
-- 縦書きをPNG・画像PDFにするとき、その枠では同梱の欧文フォントが代替フォントになる。
+- PNG・画像PDFでは、他サイトの画像のうち読み取りが許可されていない（CORS）ものは空白になる。
 - 回り込みは段組み・縦書きと併用できない。
 - 出力はRGBのみ。
 
