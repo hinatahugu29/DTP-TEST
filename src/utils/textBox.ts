@@ -16,10 +16,10 @@ const contentSize = (el: DTPElement) => {
 
 /**
  * Floats that keep text clear of overlapping images. They only land where the
- * images are in a single horizontal column starting at the top of the box.
+ * images are in a single column starting where the box does.
  */
 export const getTextFloats = (el: DTPElement, allElements?: DTPElement[]): WrapFloat[] =>
-  el.textWrapEnabled && allElements && !isVerticalText(el) && (el.columnCount ?? 1) === 1
+  el.textWrapEnabled && allElements && (el.columnCount ?? 1) === 1
     ? computeWrapFloats(el, allElements)
     : [];
 

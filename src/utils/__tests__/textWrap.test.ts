@@ -72,6 +72,45 @@ describe('computeWrapFloats', () => {
     expect(firstReach).toBeLessThan(40);
   });
 
+  describe('in vertical text', () => {
+    const vertical: DTPElement = { ...text, writingMode: 'vertical' };
+
+    it('outlines an obstacle at the top, counting lines from the right', () => {
+      const shape = make('shape', { x: 350, y: 100, width: 100, height: 80 });
+      expect(computeWrapFloats(vertical, [vertical, shape])).toEqual([
+        {
+          side: 'left',
+          width: 150,
+          height: 80,
+          shape: 'polygon(150px 0px, 150px 0px, 100px 0px, 100px 80px, 0px 80px, 0px 0px)',
+        },
+      ]);
+    });
+
+    it('puts an obstacle near the bottom at the end of the lines', () => {
+      const shape = make('shape', { x: 350, y: 320, width: 100, height: 80 });
+      expect(computeWrapFloats({ ...vertical, wrapGap: 10 }, [shape])).toEqual([
+        {
+          side: 'right',
+          width: 160,
+          height: 90,
+          shape: 'polygon(160px 90px, 160px 90px, 120px 90px, 120px 0px, 0px 0px, 0px 90px)',
+        },
+      ]);
+    });
+
+    it('measures from inside the padding', () => {
+      const shape = make('shape', { x: 400, y: 100, width: 100, height: 80 });
+      expect(computeWrapFloats({ ...vertical, padding: 8 }, [shape])[0]).toMatchObject({ width: 92, height: 72 });
+    });
+
+    it('leaves Markdown, which is always horizontal, alone', () => {
+      const shape = make('shape', { x: 100, y: 150, width: 120, height: 80 });
+      const markdown: DTPElement = { ...vertical, type: 'markdown' };
+      expect(computeWrapFloats(markdown, [shape])).toEqual(computeWrapFloats(text, [shape]));
+    });
+  });
+
   it('takes rotation into account', () => {
     const bar = make('shape', { x: 60, y: 190, width: 200, height: 20, rotation: 90 });
     const [float] = computeWrapFloats(text, [bar]);

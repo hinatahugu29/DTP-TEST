@@ -632,9 +632,9 @@ export const ContentAndTypographySection: React.FC<ContentAndTypographySectionPr
                 </button>
               </div>
               {element.textWrapEnabled &&
-                ((element.columnCount ?? 1) > 1 || element.writingMode === 'vertical' ? (
+                ((element.columnCount ?? 1) > 1 ? (
                   <p className="col-span-2 text-[10px] text-amber-400 leading-snug">
-                    段組みと縦書きでは回り込みは働きません。
+                    段組みでは回り込みは働きません。
                   </p>
                 ) : (
                   <div className="col-span-2">

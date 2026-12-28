@@ -195,8 +195,6 @@ def validate_dtp(path: Path) -> tuple[list[str], list[str]]:
                 if is_finite_number(lh) and lh < 1.7:
                     warnings.append(f"{prefix}: ルビ記法が含まれていますが lineHeight={lh} です（1.7以上を推奨）。")
             if el.get("writingMode") == "vertical":
-                if el.get("textWrapEnabled"):
-                    warnings.append(f"{prefix}: 縦書きと回り込み（textWrapEnabled）は併用できません。")
                 if (el.get("columnCount") or 1) > 1:
                     warnings.append(f"{prefix}: 縦書きと段組み（columnCount）は併用できません。")
 
