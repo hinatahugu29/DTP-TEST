@@ -37,6 +37,13 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "windows": {
+      "wix": {
+        "upgradeCode": "aed6bb24-3c05-5ac7-95ed-799bd69f125e",
+        "fragmentPaths": ["installer/remove-old-shortcuts.wxs"],
+        "componentRefs": ["RemoveOldShortcuts"]
+      }
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
