@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app was called "dtp-web-designer" up to 1.6.0. Tauri's installer keeps
+     shortcuts when it updates, expecting to write over them, but the ones with
+     the old name would stay behind and lead nowhere. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="ProgramMenuFolder">
+      <Directory Id="OldProgramsFolder" Name="dtp-web-designer" />
+    </DirectoryRef>
+    <DirectoryRef Id="ProgramFiles64Folder">
+      <Directory Id="OldInstallFolder" Name="dtp-web-designer" />
+    </DirectoryRef>
+
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="RemoveOldShortcuts" Guid="51f4f2b0-6a35-4c0e-9d0c-6c1f0b6f7a17" Win64="yes">
+        <RemoveFile Id="OldDesktopShortcut" Directory="DesktopFolder" Name="dtp-web-designer.lnk" On="install" />
+        <RemoveFile Id="OldStartMenuShortcut" Directory="OldProgramsFolder" Name="dtp-web-designer.lnk" On="install" />
+        <RemoveFolder Id="OldProgramsFolder" Directory="OldProgramsFolder" On="install" />
+        <RemoveFile Id="OldUninstallShortcut" Directory="OldInstallFolder" Name="Uninstall dtp-web-designer.lnk" On="install" />
+        <RemoveFolder Id="OldInstallFolder" Directory="OldInstallFolder" On="install" />
+        <RegistryValue Root="HKCU" Key="Software\dtp-web-designer\MarkPress" Name="Old Shortcuts Removed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>
