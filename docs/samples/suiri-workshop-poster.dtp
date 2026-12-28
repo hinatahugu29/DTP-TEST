@@ -191,7 +191,7 @@
       "backgroundColor": "#f1f5f9",
       "color": "#0f172a",
       "fontFamily": "\"Yu Gothic\", \"YuGothic\", sans-serif",
-      "fontSize": 15,
+      "fontSize": 12,
       "lineHeight": 1.8,
       "id": "ws-c1-eq1",
       "type": "latex",

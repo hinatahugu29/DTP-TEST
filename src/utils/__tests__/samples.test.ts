@@ -62,6 +62,11 @@ describe('docs/samples (.dtp files)', () => {
         expect(el.y + el.height, `${file}:${el.id} text bottom`).toBeLessThanOrEqual(height);
       }
 
+      // Text frames do not render math, so a formula would show as raw source
+      if (el.type === 'text') {
+        expect(el.text ?? '', `${file}:${el.id} raw LaTeX`).not.toMatch(/\$[^$]*\\[^$]*\$/);
+      }
+
       if (el.styleId) {
         expect(styleIds.has(el.styleId), `${file}:${el.id} styleId ${el.styleId}`).toBe(true);
       }

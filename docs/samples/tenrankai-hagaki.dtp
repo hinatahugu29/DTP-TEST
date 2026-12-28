@@ -277,9 +277,9 @@
       "pageId": "p2",
       "x": 24,
       "y": 18,
-      "width": 152,
+      "width": 220,
       "height": 30,
-      "text": "<div style=\"display:inline-block;background:rgba(15,23,42,0.78);color:#fef3c7;padding:4px 10px;border-radius:999px;font-size:10px;letter-spacing:0.12em;font-weight:bold;\">WATERCOLOR EXHIBITION</div>"
+      "text": "<div style=\"display:inline-block;vertical-align:top;white-space:nowrap;background:rgba(15,23,42,0.78);color:#fef3c7;padding:4px 10px;border-radius:999px;font-size:10px;letter-spacing:0.12em;font-weight:bold;\">WATERCOLOR EXHIBITION</div>"
     },
     {
       "rotation": 0,
@@ -323,9 +323,9 @@
       "id": "hg-greeting",
       "type": "text",
       "pageId": "p2",
-      "x": 204,
+      "x": 246,
       "y": 274,
-      "width": 150,
+      "width": 108,
       "height": 244,
       "writingMode": "vertical",
       "textAlign": "justify",
@@ -350,7 +350,7 @@
       "pageId": "p2",
       "x": 24,
       "y": 276,
-      "width": 166,
+      "width": 214,
       "height": 240,
       "tableHeaderColor": "#e0f2fe",
       "text": "**会期**\n{{会期}}\n11:00 – 18:00（最終日16時まで）\n\n**会場**\n{{会場}}\n港町線「みなと駅」徒歩4分\n\n| 催し | 日時 |\n|:--|:--|\n| トーク | 初日 14:00 |\n| 実演 | 土曜 15:00 |"
