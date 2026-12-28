@@ -1,6 +1,7 @@
 import { DTPElement } from '../types';
 
 export interface WrapFloat {
+  /** End of the lines it sits at. In vertical text left is the top. */
   side: 'left' | 'right';
   width: number;
   height: number;
@@ -81,6 +82,9 @@ const extentBetween = (points: Point[], from: number, to: number): [number, numb
  * outlining every obstacle there. Separate floats per obstacle would push each
  * other around instead of staying where the images are. Text runs along the
  * wider side of each obstacle; CSS floats cannot split a line around both.
+ *
+ * Everything is worked out as if lines ran left to right and followed each
+ * other downwards. Vertical text is turned that way first and back at the end.
  */
 export function computeWrapFloats(el: DTPElement, allElements: DTPElement[]): WrapFloat[] {
   // Floats are positioned in the content box, inside padding and border.
@@ -88,8 +92,11 @@ export function computeWrapFloats(el: DTPElement, allElements: DTPElement[]): Wr
   const inset = (el.padding || 0) + border;
   const left = el.x + inset;
   const top = el.y + inset;
-  const width = el.width - inset * 2;
-  const height = el.height - inset * 2;
+  const boxWidth = el.width - inset * 2;
+  const boxHeight = el.height - inset * 2;
+  const vertical = el.type === 'text' && el.writingMode === 'vertical';
+  const width = vertical ? boxHeight : boxWidth;
+  const height = vertical ? boxWidth : boxHeight;
   const gap = el.wrapGap ?? 0;
 
   const sides: Record<WrapFloat['side'], Obstacle[]> = { left: [], right: [] };
@@ -104,7 +111,7 @@ export function computeWrapFloats(el: DTPElement, allElements: DTPElement[]): Wr
         other.rotation || 0,
       );
       const [x, y] = rotateAround(onPage, centre(el), -(el.rotation || 0));
-      return [x - left, y - top];
+      return vertical ? [y - top, left + boxWidth - x] : [x - left, y - top];
     });
     const xs = points.map(([x]) => x);
     const ys = points.map(([, y]) => y);
@@ -160,14 +167,17 @@ export function computeWrapFloats(el: DTPElement, allElements: DTPElement[]): Wr
       ...bands.flatMap((b): Point[] => [[toX(b.reach), b.from], [toX(b.reach), b.to]]),
       [toX(0), floatHeight],
     ];
+    const shapePoints = vertical
+      ? outlinePoints.map(([x, y]): Point => [floatHeight - y, x])
+      : outlinePoints;
     const px = (n: number) => `${Math.round(n * 100) / 100}px`;
 
     return [
       {
         side,
-        width: floatWidth,
-        height: floatHeight,
-        shape: `polygon(${outlinePoints.map(([x, y]) => `${px(x)} ${px(y)}`).join(', ')})`,
+        width: vertical ? floatHeight : floatWidth,
+        height: vertical ? floatWidth : floatHeight,
+        shape: `polygon(${shapePoints.map(([x, y]) => `${px(x)} ${px(y)}`).join(', ')})`,
       },
     ];
   });

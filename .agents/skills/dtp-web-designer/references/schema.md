@@ -78,7 +78,7 @@ MarkPress の `parseProjectFile`（`src/utils/projectFile.ts`）および `src/t
 | `writingMode` | `"horizontal" \| "vertical"` | **text専用**。`"vertical"` で縦書き（2文字英数字・感嘆符は自動縦中横） |
 | `nextFrameId` | `string` | **text専用**。文章を流し込む次フレームの `DTPElement.id` |
 | `columnCount` | `number` | 段組み数（`1`, `2`, `3`）。回り込み・縦書きと併用不可 |
-| `textWrapEnabled` | `boolean` | 回り込み有効化。段組み・縦書きと併用不可 |
+| `textWrapEnabled` | `boolean` | 回り込み有効化。縦書きでも可。段組みと併用不可 |
 | `wrapGap` | `number` | 回り込み時の余白（px） |
 
 ### 3.4 Markdown 専用プロパティ

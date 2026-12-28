@@ -129,7 +129,7 @@ export const ElementContent = React.memo<ElementContentProps>(({
 
   const vertical = isVerticalText(el);
   const showFloats =
-    el.textWrapEnabled && allElements && !vertical && (el.columnCount ?? 1) === 1;
+    el.textWrapEnabled && allElements && (el.columnCount ?? 1) === 1;
 
   // Content position within the box. LaTeX/Mermaid default to centered (their
   // historical look); everything else defaults to top-left so existing designs

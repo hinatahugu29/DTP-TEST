@@ -114,7 +114,7 @@ description: >-
 - **重なり順**：背景帯・区切り線・カード背景は `elements` 配列の**前**に置き、文字を**後ろ**に置く。
 - **スレッド連結（`nextFrameId`）**：`type: "text"` のみ有効。全文は**先頭フレームの `text` にだけ**入れ、2枠目以降の `text` は `""` にする。循環参照や複数からの合流は禁止。
 - **ルビ記法**：`｜石畳《いしだたみ》`（全角 `｜` と `《》`）。ルビを使う要素は **`lineHeight: 1.7` 以上**にする。
-- **縦書き**：`writingMode: "vertical"` は `type: "text"` のみ。`textWrapEnabled` や `columnCount` と併用しない。
+- **縦書き**：`writingMode: "vertical"` は `type: "text"` のみ。`columnCount` と併用しない（`textWrapEnabled` は併用可）。
 - **外部URL画像**：オフラインで表示できなくなるため、装飾グラフィックや図版は `shape`、HTML/CSS、またはインライン SVG（`data:image/svg+xml;base64,...`）を優先する。
 - **IDの一意性**：すべての `pages[].id` と `elements[].id` は重複させない。すべての `elements[].pageId` は `pages` に存在する `id` を指定する。
 
